@@ -65,12 +65,12 @@ export const PANEL_CSS = `
 .icm-tagname { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---- folders ---- */
-.icm-subfolder-choice { display:flex;align-items:center;gap:6px;flex:0 0 auto;font-size:11px;cursor:pointer;color:var(--lumiverse-text-muted,#999); }
-.icm-subfolder-choice input { margin:0;width:14px;height:14px;accent-color:var(--lumiverse-primary); }
 
 .icm-crumbs { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; flex: 0 0 auto; padding-bottom: 4px; color: var(--lumiverse-text-muted,#999); }
 .icm-crumb { padding: 2px 4px; font: inherit; font-size: 12px; cursor: pointer; color: var(--lumiverse-text-muted,#999); background: none; border: 0; border-radius: 4px; white-space: nowrap; max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
-.icm-breadcrumb-add { margin-left:auto; width:26px;height:26px;flex:0 0 26px; }
+.icm-breadcrumb-actions { margin-left:auto;display:inline-flex;align-items:center;gap:4px;flex:0 0 auto; }
+.icm-breadcrumb-actions .icm-iconbtn { width:22px;height:22px;min-height:0;padding:0;flex:0 0 22px; }
+.icm-subfolder-toggle.on { background:var(--lumiverse-primary-020,var(--lumiverse-fill));box-shadow:inset 0 0 0 1px currentColor; }
 .icm-crumb:hover { color: var(--lumiverse-text); background: var(--lumiverse-fill); }
 .icm-crumbs .icm-cur { color: var(--lumiverse-primary); font-weight: 600; }
 .icm-crumbnote { font-size: 11px; color: var(--lumiverse-text-muted,#999); }

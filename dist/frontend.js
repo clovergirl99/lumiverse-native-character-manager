@@ -1035,12 +1035,32 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       crumbs.appendChild(el("span", "icm-crumbnote", `· ${place()}`));
     }
     if (!state.query && here !== null) {
+      const actions = el("span", "icm-breadcrumb-actions");
+      const trail = here ? trailFor(nodes, here) : [];
+      if (here && trail.at(-1)?.children.length) {
+        const included = state.settings.includeSubfolderCards.includes(pathKey(here));
+        const toggle = button("", `icm-iconbtn icm-subfolder-toggle${included ? " on" : ""}`);
+        toggle.title = included ? "Hide subfolder cards" : "Include subfolder cards";
+        toggle.setAttribute("aria-label", "Include subfolder cards");
+        toggle.setAttribute("aria-pressed", String(included));
+        toggle.appendChild(icon("M4 3h6v6H4z|M14 15h6v6h-6z|M7 9v9h7", 13));
+        toggle.addEventListener("click", () => {
+          const key = pathKey(here);
+          const selected = state.settings.includeSubfolderCards.filter((entry) => entry !== key);
+          state.settings.includeSubfolderCards = included ? selected : [...selected, key];
+          saveSettings({ includeSubfolderCards: state.settings.includeSubfolderCards });
+          state.page = 0;
+          paintKeepingScroll();
+        });
+        actions.appendChild(toggle);
+      }
       const add = button("", "icm-iconbtn icm-breadcrumb-add");
       add.title = here ? "New folder inside this one" : "New folder";
       add.setAttribute("aria-label", add.title);
       add.appendChild(icon(ICONS.plus, 14));
       add.addEventListener("click", () => void newFolder());
-      crumbs.appendChild(add);
+      actions.appendChild(add);
+      crumbs.appendChild(actions);
     }
     root.appendChild(crumbs);
   }
@@ -1055,22 +1075,6 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
     const here = state.folder;
     const trail = here ? trailFor(nodes, here) : [];
     const children = here === null ? [] : trail.length ? trail[trail.length - 1].children : nodes;
-    if (!state.query && here && children.length) {
-      const choice = el("label", "icm-subfolder-choice icm-pad");
-      const toggle = el("input");
-      toggle.type = "checkbox";
-      toggle.checked = state.settings.includeSubfolderCards.includes(pathKey(here));
-      toggle.addEventListener("change", () => {
-        const key = pathKey(here);
-        const selected = state.settings.includeSubfolderCards.filter((entry) => entry !== key);
-        state.settings.includeSubfolderCards = toggle.checked ? [...selected, key] : selected;
-        saveSettings({ includeSubfolderCards: state.settings.includeSubfolderCards });
-        state.page = 0;
-        paintKeepingScroll();
-      });
-      choice.append(toggle, el("span", "", "Show cards from subfolders"));
-      root.appendChild(choice);
-    }
     if (!state.query) {
       const list = el("div", "icm-folderlist icm-pad");
       for (const node of children)
@@ -2680,12 +2684,12 @@ var PANEL_CSS = `
 .icm-tagname { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---- folders ---- */
-.icm-subfolder-choice { display:flex;align-items:center;gap:6px;flex:0 0 auto;font-size:11px;cursor:pointer;color:var(--lumiverse-text-muted,#999); }
-.icm-subfolder-choice input { margin:0;width:14px;height:14px;accent-color:var(--lumiverse-primary); }
 
 .icm-crumbs { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; flex: 0 0 auto; padding-bottom: 4px; color: var(--lumiverse-text-muted,#999); }
 .icm-crumb { padding: 2px 4px; font: inherit; font-size: 12px; cursor: pointer; color: var(--lumiverse-text-muted,#999); background: none; border: 0; border-radius: 4px; white-space: nowrap; max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
-.icm-breadcrumb-add { margin-left:auto; width:26px;height:26px;flex:0 0 26px; }
+.icm-breadcrumb-actions { margin-left:auto;display:inline-flex;align-items:center;gap:4px;flex:0 0 auto; }
+.icm-breadcrumb-actions .icm-iconbtn { width:22px;height:22px;min-height:0;padding:0;flex:0 0 22px; }
+.icm-subfolder-toggle.on { background:var(--lumiverse-primary-020,var(--lumiverse-fill));box-shadow:inset 0 0 0 1px currentColor; }
 .icm-crumb:hover { color: var(--lumiverse-text); background: var(--lumiverse-fill); }
 .icm-crumbs .icm-cur { color: var(--lumiverse-primary); font-weight: 600; }
 .icm-crumbnote { font-size: 11px; color: var(--lumiverse-text-muted,#999); }

@@ -667,12 +667,32 @@ export function mountPanel(
       crumbs.appendChild(el('span', 'icm-crumbnote', `· ${place()}`))
     }
     if (!state.query && here !== null) {
+      const actions = el('span', 'icm-breadcrumb-actions')
+      const trail = here ? trailFor(nodes, here) : []
+      if (here && trail.at(-1)?.children.length) {
+        const included = state.settings.includeSubfolderCards.includes(pathKey(here))
+        const toggle = button('', `icm-iconbtn icm-subfolder-toggle${included ? ' on' : ''}`)
+        toggle.title = included ? 'Hide subfolder cards' : 'Include subfolder cards'
+        toggle.setAttribute('aria-label', 'Include subfolder cards')
+        toggle.setAttribute('aria-pressed', String(included))
+        toggle.appendChild(icon('M4 3h6v6H4z|M14 15h6v6h-6z|M7 9v9h7', 13))
+        toggle.addEventListener('click', () => {
+          const key = pathKey(here)
+          const selected = state.settings.includeSubfolderCards.filter(entry => entry !== key)
+          state.settings.includeSubfolderCards = included ? selected : [...selected, key]
+          saveSettings({ includeSubfolderCards: state.settings.includeSubfolderCards })
+          state.page = 0
+          paintKeepingScroll()
+        })
+        actions.appendChild(toggle)
+      }
       const add = button('', 'icm-iconbtn icm-breadcrumb-add')
       add.title = here ? 'New folder inside this one' : 'New folder'
       add.setAttribute('aria-label', add.title)
       add.appendChild(icon(ICONS.plus, 14))
       add.addEventListener('click', () => void newFolder())
-      crumbs.appendChild(add)
+      actions.appendChild(add)
+      crumbs.appendChild(actions)
     }
     root.appendChild(crumbs)
   }
@@ -692,23 +712,6 @@ export function mountPanel(
 
     // Subfolders only when browsing, never during a search: a search is a list.
     // New folder lives in the breadcrumb so it does not take up a folder row.
-    if (!state.query && here && children.length) {
-      const choice = el('label', 'icm-subfolder-choice icm-pad')
-      const toggle = el('input') as HTMLInputElement
-      toggle.type = 'checkbox'
-      toggle.checked = state.settings.includeSubfolderCards.includes(pathKey(here))
-      toggle.addEventListener('change', () => {
-        const key = pathKey(here)
-        const selected = state.settings.includeSubfolderCards.filter(entry => entry !== key)
-        state.settings.includeSubfolderCards = toggle.checked ? [...selected, key] : selected
-        saveSettings({ includeSubfolderCards: state.settings.includeSubfolderCards })
-        state.page = 0
-        paintKeepingScroll()
-      })
-      choice.append(toggle, el('span', '', 'Show cards from subfolders'))
-      root.appendChild(choice)
-    }
-
     if (!state.query) {
       const list = el('div', 'icm-folderlist icm-pad')
       for (const node of children) list.appendChild(folderRow(node))

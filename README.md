@@ -4,6 +4,10 @@ Ikarus-style organization **inside Lumiverse's existing Characters tab**, with r
 
 Based on [IkarusV's Character Manager v2.6.1](https://github.com/IkarusV/Ikarus-char-manager-Lumiverse-ext-/tree/6da6ef8459f28d5b810c836bb1706ae2e7dbdbfe), used under the MIT license. This is an independent adaptation, not an official Ikarus release.
 
+## v1.3.1 — compact breadcrumb toggle
+
+Subfolder-card visibility is now a 22px icon beside the breadcrumb **+**, with a pressed state and tooltip. The separate checkbox/text row is removed on desktop and mobile. Saved per-parent choices are unchanged.
+
 ## v1.3.0 — per-folder nested card visibility
 
 Open any folder with subfolders and toggle **Show cards from subfolders** under the breadcrumb. Off shows only cards filed directly in that parent; on also includes cards in all nested levels. Each parent's choice is saved independently in account settings and restored after reload/update. Existing folders default to off. The option follows folder renames, and deleting a branch clears its saved choices. Search still covers the whole library. New folder creation is an icon-only **+** at the far right of the breadcrumb bar on desktop and mobile, replacing the separate New folder row.

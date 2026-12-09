@@ -4,20 +4,20 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
-let settings, writes;
+let settings, writes, favourites;
 const cards = [
-  {id:'a',name:'Alex',creator:'Creator A',folder:'Stories',tags:['Angst']},
-  {id:'b',name:'Alex',creator:'Creator B',folder:'Stories',tags:['Drama']},
+  {id:'a',name:'Alex',creator:'Creator A',updated_at:100,folder:'Stories',tags:['Angst']},
+  {id:'b',name:'Alex',creator:'Creator B',updated_at:200,folder:'Stories',tags:['Drama']},
   {id:'c',name:'Unfiled',creator:'Creator C',folder:'',tags:[]},
 ];
 // A two-card fixture missed the row-height bug in a real library.
-for (let index=0;index<80;index++) cards.push({...cards[index%2],id:'extra-'+index});
+for (let index=0;index<80;index++) cards.push({...cards[index%2],id:'extra-'+index,updated_at:0});
 const themeCss = process.env.THEME_CSS ? fs.readFileSync(process.env.THEME_CSS,'utf8') : '';
 const html = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><style>
 :root{--lumiverse-bg:#fff8fb;--lumiverse-bg-elevated:white;--lumiverse-border:#e9b9d0;--lumiverse-text:#704055;--lumiverse-text-dim:#9a6c82;--lumiverse-primary:#b24674;--lumiverse-fill:#fff0f6;--lumiverse-radius:6px}*{box-sizing:border-box}body{margin:0;font:13px system-ui}#tab{height:100dvh}
-</style><link rel="stylesheet" href="/theme.css"><div id="tab" data-spindle-drawer-tab="characters"><div id="original"><button>Native import</button></div></div><script type="module">
+</style><link rel="stylesheet" href="/theme.css"><div id="tab" data-spindle-drawer-tab="characters"><div id="original"><div class="_filterTabs_fixture"><button type="button"><svg class="lucide-layers"></svg></button><button type="button"><svg class="lucide-star"></svg></button><button type="button" id="native-groups"><svg class="lucide-users-round"></svg></button></div><button id="original-import">Native import</button><div id="native-group-panel" hidden>Native group chats and creation tools</div></div></div><script type="module">
 import {setup} from '/frontend.js';
-window.edits=[];window.events=new Map();
+window.edits=[];window.events=new Map();window.groupClicks=0;window.attachOriginal=()=>{document.querySelector('#native-groups').onclick=()=>{window.groupClicks++;document.querySelector('#native-group-panel').hidden=false}};window.attachOriginal();
 window.destroy=await setup({dom:{addStyle(css){const e=document.createElement('style');e.textContent=css;document.head.append(e);return()=>e.remove()},inject(t,h,p){const w=document.createElement('div');w.dataset.spindleExt='native_character_manager';w.innerHTML=h;t.insertAdjacentElement(p,w);return w},uninject:w=>w.remove()},settings:{get:k=>fetch('/prefs/'+k).then(r=>r.json()),set:(k,v)=>fetch('/prefs/'+k,{method:'PUT',body:JSON.stringify(v)})},host:{surfaces:{invoke(ref,params){window.edits.push({ref,params})}}},events:{on(k,fn){window.events.set(k,fn);return()=>window.events.delete(k)}}});
 </script>`;
 const server = http.createServer(async (req, res) => {
@@ -31,8 +31,12 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname.startsWith('/prefs/')) {const k=url.pathname.slice(7); if(req.method==='PUT') settings[k]=JSON.parse(data); return json(settings[k]??null);}
     if (req.method !== 'GET') writes.push({path:url.pathname,body:data});
     if (url.pathname === '/api/v1/characters') return json({data:cards,total:cards.length});
-    if (url.pathname.startsWith('/api/v1/settings/')) return json({value:[]});
-    if (url.pathname.startsWith('/api/v1/characters/')) return json(cards.find(c=>c.id===url.pathname.split('/').at(-1)));
+    if (url.pathname==='/api/v1/settings/favorites'){if(req.method==='PUT')favourites=JSON.parse(data).value;return json({value:favourites})}if (url.pathname.startsWith('/api/v1/settings/')) return json({value:[]});
+    if (url.pathname.startsWith('/api/v1/characters/')) {
+      const card=cards.find(c=>c.id===url.pathname.split('/').at(-1));
+      if(req.method==='PUT') Object.assign(card,JSON.parse(data));
+      return json(card);
+    }
     return json({data:[],total:0});
   } catch(error) { res.statusCode=500; res.end(JSON.stringify({error:String(error)})); }
 });
@@ -41,7 +45,8 @@ const server = http.createServer(async (req, res) => {
   const browser=await chromium.launch({executablePath:process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
   try {
     for (const width of [390,1100]) {
-      settings={}; writes=[];
+      settings={}; writes=[];favourites=['b'];
+      cards.find(card=>card.id==='a').folder='Stories';
       const page=await browser.newPage({viewport:{width,height:860},hasTouch:width===390,isMobile:width===390});
       const errors=[];page.on('pageerror',error=>errors.push(error.message));
       await page.goto('http://127.0.0.1:'+server.address().port);
@@ -103,26 +108,73 @@ const server = http.createServer(async (req, res) => {
         await page.locator('[data-icm-id="b"] .ncm-edit').click();
         assert.equal(await page.evaluate(()=>window.edits.at(-1).params.id),'b');
       }
-      await page.locator('.ncm-bar button').click();
-      assert.equal(await page.locator('#original button').isVisible(),true);
-      await page.locator('.ncm-bar button').click();
+      await page.locator('.ncm-original-toggle').click();
+      assert.equal(await page.locator('#original-import').isVisible(),true);
+      await page.locator('.ncm-original-toggle').click();
       await page.locator('[data-icm-id="a"] .ncm-edit').waitFor();
       await page.locator('button[title="List"]').click();
       await page.waitForFunction(()=>document.querySelector('.icm-lrow'));
       assert.equal(settings.preferences.view,'list');
+      // Compact collection tabs use real favourites and the native Groups UI.
+      await page.locator('[data-ncm-collection="favorites"]').click();
+      await page.waitForFunction(()=>document.querySelectorAll('.icm-lrow').length===1&&document.querySelector('[data-icm-id="b"]'));
+      await page.locator('[data-ncm-collection="groups"]').click();
+      assert.equal(await page.locator('#native-group-panel').isVisible(),true);
+      assert.equal(await page.evaluate(()=>window.groupClicks),1);
+      assert.equal(await page.locator('.ncm-content').isVisible(),false);
+      await page.locator('[data-ncm-collection="all"]').click();
+      await page.locator('.icm-fname',{hasText:'Stories'}).waitFor();
+      const oldFolder=await page.locator('.icm-frow').first().evaluate(row=>({height:row.getBoundingClientRect().height,font:getComputedStyle(row.querySelector('.icm-fname')).fontSize}));
+      await page.locator('button[title="Panel settings"]').click();
+      assert.equal(await page.locator('input[aria-label="Card width"]').count(),1);
+      const saveWidth=page.waitForResponse(response=>response.url().includes('/prefs/preferences')&&response.request().method()==='PUT');
+      await page.locator('input[aria-label="Card width"]').evaluate(input=>{input.value='140';input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}))});
+      await saveWidth;assert.equal(settings.preferences.cardSize,140);
+      const saveHeight=page.waitForResponse(response=>response.url().includes('/prefs/preferences')&&response.request().method()==='PUT');
+      await page.locator('input[aria-label="Folder height"]').evaluate(input=>{input.value='200';input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}))});
+      await saveHeight;
+      await page.locator('button[title="Back"]').click();
+      const newFolder=await page.locator('.icm-frow').first().evaluate(row=>({height:row.getBoundingClientRect().height,font:getComputedStyle(row.querySelector('.icm-fname')).fontSize}));
+      assert.ok(newFolder.height>oldFolder.height*1.5);assert.equal(newFolder.font,oldFolder.font,'folder height does not enlarge its font');
+      await page.locator('.icm-fname',{hasText:'Stories'}).click();
+      await page.locator('select[title="Sort by"]').selectOption('recent');
+      await page.waitForFunction(()=>document.querySelector('.icm-lrow')?.dataset.icmId==='b');
+      assert.equal(settings.preferences.sort,'recent');assert.equal(settings.preferences.direction,'desc');
+      assert.equal(await page.locator('.icm-tools input[type="range"]').count(),0,'card-width slider is only in settings');
+      assert.equal(await page.locator('button[title="Filter by tag"]').isVisible(),false,'duplicate tag icon stays hidden');
+      assert.equal(await page.locator('.icm-tools').evaluate(tools=>getComputedStyle(tools).flexWrap),'nowrap');
       // The original root may be replaced by React when the tab remounts.
-      await page.evaluate(()=>document.querySelector('#original').outerHTML='<div id="original"><button>Remounted import</button></div>');
+      await page.evaluate(()=>{const old=document.querySelector('#original');old.replaceWith(old.cloneNode(true));window.attachOriginal()});
       await page.waitForFunction(()=>document.querySelectorAll('.ncm-host').length===1);
       await page.waitForFunction(()=>document.querySelector('.icm-fname')?.textContent);
       assert.equal(await page.locator('.icm-lrow').count(),0);
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
       assert.deepEqual(writes,[],'browsing must not clean up nested folders or move unfiled cards');
+      // Move a real card out of a folder, then browse the virtual Unsorted view.
+      await page.locator('.icm-fname',{hasText:'Stories'}).click();
+      await page.locator('button[title="Grid"]').click();
+      await page.locator('[data-icm-id="a"] button[title="Move to a folder"]').click();
+      await page.locator('.icm-mitem',{hasText:'(no folder)'}).click();
+      await page.waitForFunction(()=>document.querySelector('.icm-card')&&!document.querySelector('[data-icm-id="a"]'));
+      assert.equal(cards.find(card=>card.id==='a').folder,'','no folder remains empty in storage');
+      await page.locator('.icm-crumb',{hasText:/^All$/}).click();
+      await page.locator('.icm-fname',{hasText:'Unsorted'}).click();
+      await page.locator('[data-icm-id="a"]').waitFor();
+      await page.locator('[data-icm-id="c"]').waitFor();
+      assert.equal(await page.locator('.icm-card').count(),2,'existing and newly unfiled cards both appear');
+      await page.locator('button[title="Reload the library"]').click();
+      await page.locator('[data-icm-id="a"]').waitFor();
+      await page.locator('[data-icm-id="a"] button[title="Move to a folder"]').click();
+      await page.locator('.icm-mitem',{hasText:/^Stories$/}).click();
+      await page.waitForFunction(()=>document.querySelector('[data-icm-id="c"]')&&!document.querySelector('[data-icm-id="a"]'));
+      assert.equal(await page.locator('[data-icm-id="a"]').count(),0,'a filed card leaves Unsorted');
+      assert.equal(await page.locator('[data-icm-id="c"]').count(),1,'other unfiled cards remain');
       await page.evaluate(()=>window.destroy());
       assert.equal(await page.locator('.ncm-host').count(),0);
-      assert.equal(await page.locator('#original button').isVisible(),true);
+      assert.equal(await page.locator('#original-import').isVisible(),true);
       assert.equal(await page.evaluate(()=>window.events.size),0);
       assert.deepEqual(errors,[]);
-      console.log(JSON.stringify({width,nativeTab:true,largeFolderGrid:true,largeFolderList:true,portraitsDuringResize:true,themeButtonAlignment:!!themeCss,editorInEveryView:true,originalTools:true,preferencesSaved:true,remount:true,noAutomaticWrites:true,teardown:true}));
+      console.log(JSON.stringify({width,nativeTab:true,largeFolderGrid:true,largeFolderList:true,portraitsDuringResize:true,themeButtonAlignment:!!themeCss,recentNewestFirst:true,compactToolbar:true,cardWidthInSettings:true,folderFontStable:true,favouritesTab:true,nativeGroupsTab:true,editorInEveryView:true,originalTools:true,preferencesSaved:true,remount:true,noAutomaticWrites:true,moveToNoFolder:true,unsortedAfterReload:true,moveOutOfUnsorted:true,teardown:true}));
       await page.close();
     }
   } finally { await browser.close(); server.close(); }

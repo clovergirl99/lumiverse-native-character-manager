@@ -4,6 +4,14 @@ Ikarus-style organization **inside Lumiverse's existing Characters tab**, with r
 
 Based on [IkarusV's Character Manager v2.6.1](https://github.com/IkarusV/Ikarus-char-manager-Lumiverse-ext-/tree/6da6ef8459f28d5b810c836bb1706ae2e7dbdbfe), used under the MIT license. This is an independent adaptation, not an official Ikarus release.
 
+## v1.1.0 — Unsorted, collections, default cards, and toolbar improvements
+
+Default grid cards use rounded full-portrait artwork, circular Edit/Favourite controls, and a faded lower area for the name, creator, notes, and tags. These defaults use ordinary CSS declarations so native card themes such as Angel.OS can override them. Compact All / Favourites / Group chats tabs stay visible above the manager. Group chats opens Lumiverse's real group-chat browser, retaining its own chat opening and creation tools.
+
+Cards with no assigned folder now appear under Unsorted, using the same virtual-folder mapping for counts and card filtering. This also restores cards already moved to no folder; no data migration is needed. The browser check covers moving into/out of Unsorted and reloading.
+
+Choose **Recent** in the sort menu for newest-updated characters first. The toolbar controls share one compact row, with sideways scrolling on narrow drawers. The duplicate tag-filter icon is removed from the visible toolbar; Shared Tag Picker's Tag list still controls filtering. **Card width** is now only in **Panel settings → Layout**, with a labeled slider and live value. Folder height can be increased without enlarging folder-name text.
+
 ## v1.0.2 — consistent card spacing
 
 Grid and list views keep a visible 14px gap between card rows, including when a native theme removes those gaps. Grid columns retain a 12px gutter.
@@ -50,7 +58,7 @@ bun run build
 bun test
 ```
 
-The folder/filter/sorting suite contains 85 tests. The browser check exercises the compiled frontend at phone and desktop sizes, native editor IDs, all three views, the Original view switch, settings, and cleanup:
+The folder/filter/sorting suite contains 90 tests. The browser check exercises the compiled frontend at phone and desktop sizes, native editor IDs, all three views, the Original view switch, settings, and cleanup:
 
 ```sh
 npm install

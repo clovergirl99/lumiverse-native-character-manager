@@ -74,6 +74,7 @@ export interface PanelHost {
   root: HTMLElement
   paint: () => void
   reload: () => Promise<void>
+  setCollection: (mode: 'all' | 'favorites') => void
   /** Take over settings that arrived from storage after the panel mounted. */
   adopt: (settings: PanelSettings, prefs: Prefs) => void
   destroy: () => void
@@ -350,6 +351,15 @@ export function mountPanel(
     return sorted
   }
 
+  function changeSort(sort: SortField): void {
+    // Recent means newest first when selected; the direction control can still
+    // reverse it explicitly afterward.
+    state.prefs = { ...state.prefs, sort, direction: sort === 'recent' ? 'desc' : state.prefs.direction }
+    state.page = 0
+    savePrefs({ sort, direction: state.prefs.direction })
+    paint()
+  }
+
   // -------------------------------------------------------------- painting ----
 
   function paint(): void {
@@ -504,7 +514,7 @@ export function mountPanel(
     const sort = el('select', 'icm-select') as HTMLSelectElement
     for (const [value, label] of [
       ['name', 'Name'],
-      ['recent', 'Last updated'],
+      ['recent', 'Recent'],
       ['folder', 'Folder'],
       ['most_chats', 'Most chats'],
     ] as Array<[SortField, string]>) {
@@ -515,42 +525,11 @@ export function mountPanel(
     }
     sort.value = state.prefs.sort
     sort.title = 'Sort by'
+    sort.setAttribute('aria-label', 'Sort by')
     sort.addEventListener('change', () => {
-      state.prefs = { ...state.prefs, sort: sort.value as SortField }
-      savePrefs({ sort: state.prefs.sort })
-      paint()
+      changeSort(sort.value as SortField)
     })
     tools.appendChild(sort)
-
-    // Size slider: the quickest way to make the panel feel yours.
-    if (state.prefs.view !== 'list') {
-      const size = el('input', 'icm-slider') as HTMLInputElement
-      size.type = 'range'
-      size.min = String(CARD_SIZE_MIN)
-      size.max = String(CARD_SIZE_MAX)
-      size.step = '4'
-      size.value = String(state.prefs.cardSize)
-      size.title = `Card size (${state.prefs.cardSize}px)`
-      size.dataset.icmFocus = 'size'
-      size.addEventListener('input', () => {
-        // Live resizing must not rebuild the whole panel mid-drag: restyling the
-        // grid is one layout pass, a rebuild is hundreds of nodes and images.
-        state.prefs = { ...state.prefs, cardSize: Number(size.value), columns: 0 }
-        applyCardSize()
-        size.title = `Card size (${state.prefs.cardSize}px)`
-      })
-      size.addEventListener('change', () => savePrefs({ cardSize: state.prefs.cardSize, columns: 0 }))
-      tools.appendChild(size)
-    }
-
-    const starFilter = button('', `icm-iconbtn${state.favouritesOnly ? ' on' : ''}`)
-    starFilter.appendChild(icon(ICONS.star, 14))
-    starFilter.title = state.favouritesOnly ? 'Showing favourites only' : 'Show favourites only'
-    starFilter.addEventListener('click', () => {
-      state.favouritesOnly = !state.favouritesOnly
-      paint()
-    })
-    tools.appendChild(starFilter)
 
     const tagBtn = button('', `icm-iconbtn${state.includeTags.length || state.excludeTags.length ? ' on' : ''}`)
     tagBtn.appendChild(icon(ICONS.tag, 14))
@@ -559,7 +538,13 @@ export function mountPanel(
       state.tagMenuOpen = !state.tagMenuOpen
       paint()
     })
-    tools.appendChild(tagBtn)
+    // Shared Tag Picker v2.5 drives this handler programmatically. Keep its
+    // bridge off-screen instead of offering a second, duplicate filter control.
+    tagBtn.hidden = true
+    tagBtn.tabIndex = -1
+    tagBtn.setAttribute('aria-hidden', 'true')
+    tagBtn.style.setProperty('display', 'none', 'important')
+    root.appendChild(tagBtn)
 
     const batchBtn = button('', `icm-iconbtn${state.batch ? ' on' : ''}`)
     batchBtn.appendChild(icon(ICONS.batch, 14))
@@ -743,9 +728,7 @@ export function mountPanel(
     const style = styleOf(state.settings.styles, node.path)
     const row = el('div', 'icm-frow')
     row.style.paddingLeft = `${Math.max(0, node.depth - 1) * 10}px`
-    // The global folder height. Everything inside is sized in `em` against this,
-    // so a tall folder is a banner with big art rather than a small row in a
-    // big box.
+    // The folder row and artwork scale independently of the folder-name font.
     const scale = clampScale(state.prefs.folderScale)
     row.style.setProperty('--icm-fs', String(scale))
 
@@ -1395,7 +1378,8 @@ export function mountPanel(
       (() => {
         const row = el('div', 'icm-setrow')
         const text = el('div', 'icm-settext')
-        text.append(el('span', undefined, 'Card size'), el('span', 'icm-hint', `${state.prefs.cardSize}px — also on the toolbar`))
+        const hint = el('span', 'icm-hint', `${state.prefs.cardSize}px · Used by automatic columns; themes may fix the column layout.`)
+        text.append(el('span', undefined, 'Card width'), hint)
         row.appendChild(text)
         const slider = el('input', 'icm-slider') as HTMLInputElement
         slider.type = 'range'
@@ -1403,10 +1387,12 @@ export function mountPanel(
         slider.max = String(CARD_SIZE_MAX)
         slider.step = '4'
         slider.value = String(state.prefs.cardSize)
+        slider.setAttribute('aria-label', 'Card width')
         slider.addEventListener('input', () => {
           state.prefs = { ...state.prefs, cardSize: Number(slider.value) }
-          savePrefs({ cardSize: state.prefs.cardSize })
+          hint.textContent = `${state.prefs.cardSize}px · Used by automatic columns; themes may fix the column layout.`
         })
+        slider.addEventListener('change', () => savePrefs({ cardSize: state.prefs.cardSize }))
         row.appendChild(slider)
         return row
       })(),
@@ -1423,6 +1409,7 @@ export function mountPanel(
         slider.max = String(Math.round(FOLDER_SCALE_MAX * 100))
         slider.step = '5'
         slider.value = String(Math.round(clampScale(state.prefs.folderScale) * 100))
+        slider.setAttribute('aria-label', 'Folder height')
         slider.addEventListener('input', () => {
           const next = clampScale(Number(slider.value) / 100)
           hint.textContent = `${Math.round(next * 100)}%`
@@ -1477,13 +1464,11 @@ export function mountPanel(
       ),
       choice('Default sort', 'The order the panel opens in', state.prefs.sort, [
         ['name', 'Name'],
-        ['recent', 'Last updated'],
+        ['recent', 'Recent'],
         ['folder', 'Folder'],
         ['most_chats', 'Most chats'],
       ], (value) => {
-        state.prefs = { ...state.prefs, sort: value }
-        savePrefs({ sort: value })
-        paint()
+        changeSort(value)
       }),
       choice('Direction', 'Ascending or descending', state.prefs.direction, [
         ['asc', 'Ascending'],
@@ -2397,6 +2382,14 @@ export function mountPanel(
     root,
     paint,
     reload,
+    setCollection: (mode) => {
+      state.showSettings = false
+      state.favouritesOnly = mode === 'favorites'
+      state.folder = mode === 'favorites' ? null : ''
+      state.query = ''
+      state.page = 0
+      paint()
+    },
     /**
      * Adopt settings that arrived from storage after mount.
      *

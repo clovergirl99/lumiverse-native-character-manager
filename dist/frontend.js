@@ -239,7 +239,7 @@ var DEFAULT_PREFS = {
   sort: "name",
   direction: "asc",
   columns: 0,
-  cardSize: 108,
+  cardSize: 170,
   showNames: true,
   showTagsOnCard: true,
   showAvatars: true,
@@ -289,8 +289,9 @@ function matches(character, filter) {
   if (filter.favouritesOnly && !filter.favourites.has(character.id))
     return false;
   if (filter.folder) {
-    const same = pathKey(character.folder) === pathKey(filter.folder);
-    const inside = !filter.exactFolder && isInside(character.folder, filter.folder);
+    const displayedFolder = homeFolder(character.folder);
+    const same = pathKey(displayedFolder) === pathKey(filter.folder);
+    const inside = !filter.exactFolder && isInside(displayedFolder, filter.folder);
     if (!same && !inside)
       return false;
   }
@@ -745,6 +746,12 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
     visibleCache = { key: signature, list: sorted };
     return sorted;
   }
+  function changeSort(sort) {
+    state.prefs = { ...state.prefs, sort, direction: sort === "recent" ? "desc" : state.prefs.direction };
+    state.page = 0;
+    savePrefs({ sort, direction: state.prefs.direction });
+    paint();
+  }
   function paint() {
     if (disposed)
       return;
@@ -877,7 +884,7 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
     const sort = el("select", "icm-select");
     for (const [value, label] of [
       ["name", "Name"],
-      ["recent", "Last updated"],
+      ["recent", "Recent"],
       ["folder", "Folder"],
       ["most_chats", "Most chats"]
     ]) {
@@ -888,37 +895,11 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
     }
     sort.value = state.prefs.sort;
     sort.title = "Sort by";
+    sort.setAttribute("aria-label", "Sort by");
     sort.addEventListener("change", () => {
-      state.prefs = { ...state.prefs, sort: sort.value };
-      savePrefs({ sort: state.prefs.sort });
-      paint();
+      changeSort(sort.value);
     });
     tools.appendChild(sort);
-    if (state.prefs.view !== "list") {
-      const size = el("input", "icm-slider");
-      size.type = "range";
-      size.min = String(CARD_SIZE_MIN);
-      size.max = String(CARD_SIZE_MAX);
-      size.step = "4";
-      size.value = String(state.prefs.cardSize);
-      size.title = `Card size (${state.prefs.cardSize}px)`;
-      size.dataset.icmFocus = "size";
-      size.addEventListener("input", () => {
-        state.prefs = { ...state.prefs, cardSize: Number(size.value), columns: 0 };
-        applyCardSize();
-        size.title = `Card size (${state.prefs.cardSize}px)`;
-      });
-      size.addEventListener("change", () => savePrefs({ cardSize: state.prefs.cardSize, columns: 0 }));
-      tools.appendChild(size);
-    }
-    const starFilter = button("", `icm-iconbtn${state.favouritesOnly ? " on" : ""}`);
-    starFilter.appendChild(icon(ICONS.star, 14));
-    starFilter.title = state.favouritesOnly ? "Showing favourites only" : "Show favourites only";
-    starFilter.addEventListener("click", () => {
-      state.favouritesOnly = !state.favouritesOnly;
-      paint();
-    });
-    tools.appendChild(starFilter);
     const tagBtn = button("", `icm-iconbtn${state.includeTags.length || state.excludeTags.length ? " on" : ""}`);
     tagBtn.appendChild(icon(ICONS.tag, 14));
     tagBtn.title = "Filter by tag";
@@ -926,7 +907,11 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       state.tagMenuOpen = !state.tagMenuOpen;
       paint();
     });
-    tools.appendChild(tagBtn);
+    tagBtn.hidden = true;
+    tagBtn.tabIndex = -1;
+    tagBtn.setAttribute("aria-hidden", "true");
+    tagBtn.style.setProperty("display", "none", "important");
+    root.appendChild(tagBtn);
     const batchBtn = button("", `icm-iconbtn${state.batch ? " on" : ""}`);
     batchBtn.appendChild(icon(ICONS.batch, 14));
     batchBtn.title = state.batch ? "Leave batch select" : "Batch select";
@@ -1694,7 +1679,8 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
     }), (() => {
       const row = el("div", "icm-setrow");
       const text = el("div", "icm-settext");
-      text.append(el("span", undefined, "Card size"), el("span", "icm-hint", `${state.prefs.cardSize}px — also on the toolbar`));
+      const hint = el("span", "icm-hint", `${state.prefs.cardSize}px · Used by automatic columns; themes may fix the column layout.`);
+      text.append(el("span", undefined, "Card width"), hint);
       row.appendChild(text);
       const slider = el("input", "icm-slider");
       slider.type = "range";
@@ -1702,10 +1688,12 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       slider.max = String(CARD_SIZE_MAX);
       slider.step = "4";
       slider.value = String(state.prefs.cardSize);
+      slider.setAttribute("aria-label", "Card width");
       slider.addEventListener("input", () => {
         state.prefs = { ...state.prefs, cardSize: Number(slider.value) };
-        savePrefs({ cardSize: state.prefs.cardSize });
+        hint.textContent = `${state.prefs.cardSize}px · Used by automatic columns; themes may fix the column layout.`;
       });
+      slider.addEventListener("change", () => savePrefs({ cardSize: state.prefs.cardSize }));
       row.appendChild(slider);
       return row;
     })(), (() => {
@@ -1721,6 +1709,7 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       slider.max = String(Math.round(FOLDER_SCALE_MAX * 100));
       slider.step = "5";
       slider.value = String(Math.round(clampScale(state.prefs.folderScale) * 100));
+      slider.setAttribute("aria-label", "Folder height");
       slider.addEventListener("input", () => {
         const next = clampScale(Number(slider.value) / 100);
         hint.textContent = `${Math.round(next * 100)}%`;
@@ -1756,13 +1745,11 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       paint();
     }), choice("Default sort", "The order the panel opens in", state.prefs.sort, [
       ["name", "Name"],
-      ["recent", "Last updated"],
+      ["recent", "Recent"],
       ["folder", "Folder"],
       ["most_chats", "Most chats"]
     ], (value) => {
-      state.prefs = { ...state.prefs, sort: value };
-      savePrefs({ sort: value });
-      paint();
+      changeSort(value);
     }), choice("Direction", "Ascending or descending", state.prefs.direction, [
       ["asc", "Ascending"],
       ["desc", "Descending"]
@@ -2533,6 +2520,14 @@ ${members.length} character(s) move to “${parentOf(path) || "no folder"}”. N
     root,
     paint,
     reload,
+    setCollection: (mode) => {
+      state.showSettings = false;
+      state.favouritesOnly = mode === "favorites";
+      state.folder = mode === "favorites" ? null : "";
+      state.query = "";
+      state.page = 0;
+      paint();
+    },
     adopt: (next, nextPrefs) => {
       state.settings = next;
       state.prefs = nextPrefs;
@@ -2629,7 +2624,7 @@ var PANEL_CSS = `
 .icm-fface { position: absolute; inset: 0; border-radius: var(--lumiverse-radius); overflow: hidden; pointer-events: none; }
 .icm-fface img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; will-change: transform; }
 .icm-frow > .icm-fopen, .icm-frow > .icm-facts { position: relative; }
-.icm-fopen { flex: 1; min-width: 0; display: flex; align-items: center; gap: calc(8px * var(--icm-fs)); padding: calc(7px * var(--icm-fs)) 8px; font: inherit; font-size: calc(13px * var(--icm-fs)); text-align: left; cursor: pointer; color: inherit; background: none; border: 0; }
+.icm-fopen { flex: 1; min-width: 0; display: flex; align-items: center; gap: calc(8px * var(--icm-fs)); padding: calc(7px * var(--icm-fs)) 8px; font: inherit; font-size: 13px; text-align: left; cursor: pointer; color: inherit; background: none; border: 0; }
 .icm-fopen svg { color: var(--lumiverse-text-muted,#999); flex: 0 0 auto; width: calc(14px * var(--icm-fs)); height: calc(14px * var(--icm-fs)); }
 .icm-ficon { width: calc(20px * var(--icm-fs)); height: calc(20px * var(--icm-fs)); flex: 0 0 auto; border-radius: 4px; object-fit: cover; }
 .icm-count { font-size: calc(11px * var(--icm-fs)); }
@@ -2645,26 +2640,26 @@ var PANEL_CSS = `
 
 /* ---- the grid ---- */
 .icm-grid { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: grid; gap: 10px; padding: 4px 10px 14px; align-content: start; }
-.icm-card { position: relative; display: flex; flex-direction: column; gap: 4px; min-width: 0;
+.icm-card { position: relative; display: flex; flex-direction: column; justify-content:flex-end; gap:0; width:100%; min-width:0; min-height:220px; aspect-ratio:3 / 4; border:1px solid var(--lumiverse-border); border-radius:18px; overflow:hidden; background:var(--lumiverse-bg); box-shadow:0 2px 10px rgba(0,0,0,.12);
   /* Off-screen cards are not painted or laid out until scrolled to. With a large
      library this is what keeps a sidebar drag smooth; the intrinsic size keeps
      the scrollbar honest so nothing jumps when they come into view. */
   content-visibility: auto; contain-intrinsic-size: auto 220px; }
 .icm-card.icm-view-compact .icm-cmeta { display: none; }
 .icm-card.icm-view-compact .icm-cname { font-size: 10px; }
-.icm-card.icm-view-compact .icm-thumb { border-radius: var(--lumiverse-radius); }
-.icm-thumb { position: relative; aspect-ratio: 2 / 3; min-height: 96px; border-radius: calc(var(--lumiverse-radius) + 2px); overflow: hidden; cursor: pointer; background: var(--lumiverse-fill); border: 1px solid var(--lumiverse-border); display: flex; align-items: center; justify-content: center; }
+.icm-thumb { position:absolute;inset:0;width:100%;height:100%;min-height:0;aspect-ratio:auto;border-radius:inherit;overflow:visible;cursor:pointer;background:var(--lumiverse-fill);display:block; }
+.icm-thumb::after {content:"";position:absolute;inset:35% 0 0;pointer-events:none;background:linear-gradient(to bottom,transparent,var(--lumiverse-bg) 88%);z-index:1;}
 .icm-thumb > img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; max-width: none; max-height: none; object-fit: cover; }
 .icm-card:hover .icm-thumb { border-color: var(--lumiverse-primary); transition: background-color .12s, border-color .12s; }
 .icm-card.icm-sel .icm-thumb { outline: 2px solid var(--lumiverse-primary); outline-offset: 1px; }
 .icm-initial { font-size: 24px; color: var(--lumiverse-text-dim,#888); }
 .icm-cname { font-size: 11px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; }
-.icm-cmeta { display: flex; gap: 3px; flex-wrap: wrap; justify-content: center; }
+.icm-cmeta { position:relative;z-index:2;padding:0 12px 5px;display: flex; gap: 3px; flex-wrap: wrap; justify-content: center; }
 .icm-lsub { font-size: 10px; color: var(--lumiverse-text-muted,#999); }
-.icm-ctools { position: absolute; left: 3px; bottom: 3px; display: flex; gap: 3px; opacity: 0; }
+.icm-ctools { z-index:3;position: absolute; left:10px; top:48px; bottom:auto; display:flex; gap: 3px; opacity: 0; }
 .icm-card:hover .icm-ctools { opacity: 1; }
 .icm-tick { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; line-height: 20px; text-align: center; font-size: 12px; border-radius: 50%; background: var(--lumiverse-primary); color: #000; font-weight: 700; pointer-events: none; }
-.icm-card .icm-star { position: absolute; top: 3px; right: 3px; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; cursor: pointer; color: #fff; background: rgba(0,0,0,.5); border: 0; border-radius: 50%; opacity: 0; }
+.icm-card .icm-star { z-index:3;position: absolute; top: 10px; right: 10px; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; cursor: pointer; color: #fff; background: rgba(0,0,0,.5); border: 0; border-radius: 50%; opacity: 0; }
 .icm-card:hover .icm-star, .icm-card .icm-star.on { opacity: 1; }
 .icm-card .icm-star.on { color: #ffd54a; }
 
@@ -2766,13 +2761,28 @@ var CSS = `
   .ncm-bar button{font:inherit;color:var(--lumiverse-text);background:var(--lumiverse-bg-elevated);border:1px solid var(--lumiverse-border);border-radius:5px;padding:5px 8px;cursor:pointer}
   .ncm-content{display:flex;flex:1 1 auto;flex-direction:column;min-height:0;width:100%}
   .ncm-original-mode .ncm-content{display:none}
-  .icm .ncm-card-info{display:flex;flex-direction:column;gap:2px;min-width:0}
+  .icm .ncm-card-info{position:relative;z-index:2;display:flex;flex-direction:column;gap:2px;min-width:0;padding:12px 12px 5px}
+  .icm-card .icm-cname{text-align:left;font-size:14px;font-weight:600}
+  html .icm-card>.stp-ikarus-card-host>.stp-card-extra{position:relative;z-index:2;margin:0;padding:0 12px 12px;gap:6px}
   .icm .icm-card>.stp-ikarus-card-host{display:contents}
   .icm .ncm-creator{font-size:10px;color:var(--lumiverse-text-dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .icm .ncm-creator>.icm-lmeta{display:inline-flex;margin-left:6px;vertical-align:middle}
   .icm .ncm-list-actions{display:flex;gap:4px;align-items:center;flex:0 0 auto}
   .icm .ncm-edit{display:inline-flex;align-items:center;justify-content:center;opacity:1;flex:0 0 auto;cursor:pointer}
-  .icm .icm-thumb>.ncm-edit{position:absolute;top:3px;right:29px}
+  .icm .icm-thumb>.ncm-edit{position:absolute;top:10px;left:10px;right:auto;width:30px;height:30px;border-radius:50%;z-index:3}
+  .ncm-collections{display:inline-flex;gap:0;flex:0 0 auto;border:1px solid var(--lumiverse-border);border-radius:6px;overflow:hidden}
+  .ncm-bar .ncm-collections button{display:flex;align-items:center;justify-content:center;width:28px;height:26px;padding:0;border:0;border-radius:0;background:transparent}
+  .ncm-bar .ncm-collections button+button{border-left:1px solid var(--lumiverse-border)}
+  .ncm-bar .ncm-collections button[aria-pressed="true"]{background:var(--lumiverse-primary-020,var(--lumiverse-fill));color:var(--lumiverse-primary)}
+  .ncm-collections svg{width:13px;height:13px}
+  .ncm-group-mode [data-ncm-original] [class*="_filterTabs_"]{display:none!important}
+  .ncm-group-status:empty{display:none}
+  /* One tools row; narrow drawers can scroll it without hiding controls. */
+  .ncm-content .icm-tools{flex-wrap:nowrap!important;overflow-x:auto;overflow-y:hidden;max-width:100%;min-width:0;gap:4px;scrollbar-width:thin}
+  .ncm-content .icm-tools>.icm-scope{flex:0 0 120px;max-width:120px;width:120px}
+  .ncm-content .icm-tools>select[title="Sort by"]{flex:0 0 94px;width:94px}
+  .ncm-content .icm-tools>.icm-iconbtn{width:28px;height:28px}
+  .ncm-content .icm-tools .icm-segbtn{width:26px}
   /* Natural row heights are required for theme grids with many cards. The
      original virtualizer's sizing/containment assumptions do not apply here. */
   .ncm-content .icm-grid{grid-auto-rows:max-content!important;align-items:start!important;contain:none!important}
@@ -2795,6 +2805,12 @@ var CSS = `
   .icm .icm-cmeta:has([data-stp-replaced-tag]):not(:has(.icm-lsub)):not(:has(.icm-pill:not([data-stp-replaced-tag]))){display:none}
   @media(hover:none){.icm .icm-ctools,.icm .icm-card .icm-star{opacity:1}}
 `;
+var icon = (paths) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+var collections = `<div class="ncm-collections" role="group" aria-label="Character collections">
+  <button type="button" data-ncm-collection="all" title="All characters" aria-label="All characters" aria-pressed="true">${icon('<path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/>')}</button>
+  <button type="button" data-ncm-collection="favorites" title="Favourites" aria-label="Favourites" aria-pressed="false">${icon('<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z"/>')}</button>
+  <button type="button" data-ncm-collection="groups" title="Group chats" aria-label="Group chats" aria-pressed="false">${icon('<circle cx="9" cy="8" r="3"/><path d="M3 21v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6M21 21v-2a6 6 0 0 0-3-5.2"/>')}</button>
+</div>`;
 async function setup(ctx) {
   let disposed = false;
   let settings = sanitizePanelSettings({});
@@ -2838,7 +2854,7 @@ async function setup(ctx) {
       const original = [...root.children].find((child) => child instanceof HTMLElement && !child.hasAttribute("data-spindle-ext") && !child.classList.contains("ncm-host"));
       if (!original)
         continue;
-      const wrapper = ctx.dom.inject(root, '<div class="ncm-bar"><span>Character Manager</span><button type="button" aria-pressed="false">Original view · import &amp; tools</button></div><div class="ncm-content"></div>', "afterbegin");
+      const wrapper = ctx.dom.inject(root, `<div class="ncm-bar">${collections}<button class="ncm-original-toggle" type="button" aria-pressed="false">Original view · import &amp; tools</button></div><div class="ncm-group-status" role="status"></div><div class="ncm-content"></div>`, "afterbegin");
       wrapper.classList.add("ncm-host");
       const host = mountPanel((patch) => {
         settings = sanitizePanelSettings({ ...settings, ...patch });
@@ -2850,11 +2866,48 @@ async function setup(ctx) {
       wrapper.querySelector(".ncm-content").appendChild(host.root);
       original.setAttribute("data-ncm-original", "");
       root.classList.add("ncm-mounted");
-      const toggle = wrapper.querySelector("button");
-      toggle.addEventListener("click", () => {
-        const native = root.classList.toggle("ncm-original-mode");
+      const toggle = wrapper.querySelector(".ncm-original-toggle");
+      const collectionButtons = [...wrapper.querySelectorAll("[data-ncm-collection]")];
+      let managerCollection = "all";
+      const markCollection = (mode) => {
+        for (const button of collectionButtons)
+          button.setAttribute("aria-pressed", String(button.dataset.ncmCollection === mode));
+      };
+      const updateToggle = () => {
+        const native = root.classList.contains("ncm-original-mode");
         toggle.textContent = native ? "Return to Character Manager" : "Original view · import & tools";
         toggle.setAttribute("aria-pressed", String(native));
+      };
+      for (const button of collectionButtons)
+        button.addEventListener("click", () => {
+          const mode = button.dataset.ncmCollection;
+          wrapper.querySelector(".ncm-group-status").textContent = "";
+          if (mode === "groups") {
+            const nativeGroups = original.querySelector('[class*="_filterTabs_"] button:has(svg.lucide-users-round)');
+            root.classList.add("ncm-original-mode");
+            if (nativeGroups) {
+              nativeGroups.click();
+              root.classList.add("ncm-group-mode");
+            } else {
+              root.classList.remove("ncm-group-mode");
+              wrapper.querySelector(".ncm-group-status").textContent = "Choose Group chats in the native tools below.";
+            }
+            markCollection("groups");
+          } else {
+            managerCollection = mode === "favorites" ? "favorites" : "all";
+            root.classList.remove("ncm-original-mode", "ncm-group-mode");
+            markCollection(managerCollection);
+            host.setCollection(managerCollection);
+            host.reload();
+          }
+          updateToggle();
+        });
+      toggle.addEventListener("click", () => {
+        const native = root.classList.toggle("ncm-original-mode");
+        root.classList.remove("ncm-group-mode");
+        wrapper.querySelector(".ncm-group-status").textContent = "";
+        markCollection(managerCollection);
+        updateToggle();
         if (!native)
           host.reload();
       });
@@ -2862,7 +2915,7 @@ async function setup(ctx) {
         host.destroy();
         ctx.dom.uninject(wrapper);
         original.removeAttribute("data-ncm-original");
-        root.classList.remove("ncm-mounted", "ncm-original-mode");
+        root.classList.remove("ncm-mounted", "ncm-original-mode", "ncm-group-mode");
         mounts.delete(root);
       };
       mounts.set(root, { host, wrapper, original, destroy });

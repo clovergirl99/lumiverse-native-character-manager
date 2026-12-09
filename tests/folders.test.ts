@@ -27,8 +27,20 @@ import {
 } from '../src/folders'
 
 import { test, expect } from 'bun:test'
+import { matches as matchesFolder } from '../src/prefs'
 function check(name: string, ok: boolean): void { test(name, () => { expect(ok).toBe(true) }) }
 function eq(name: string, got: unknown, want: unknown): void { test(name, () => { expect(got).toEqual(want) }) }
+
+for (const folder of ['', '   ', 'Unsorted', 'unsorted']) {
+  eq(`Unsorted shows stored folder ${JSON.stringify(folder)}`, matchesFolder(
+    {id:'unfiled',name:'Unfiled',creator:'',folder,tags:[],updatedAt:0},
+    {query:'',scope:'metadata',folder:'Unsorted',exactFolder:true,includeTags:[],excludeTags:[],favouritesOnly:false,favourites:new Set()},
+  ), true)
+}
+eq('Unsorted excludes cards filed elsewhere', matchesFolder(
+  {id:'filed',name:'Filed',creator:'',folder:'Stories',tags:[],updatedAt:0},
+  {query:'',scope:'metadata',folder:'Unsorted',exactFolder:true,includeTags:[],excludeTags:[],favouritesOnly:false,favourites:new Set()},
+), false)
 
 // ---- 1. paths ----------------------------------------------------------
 {

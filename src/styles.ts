@@ -78,7 +78,7 @@ export const PANEL_CSS = `
 .icm-fface { position: absolute; inset: 0; border-radius: var(--lumiverse-radius); overflow: hidden; pointer-events: none; }
 .icm-fface img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; will-change: transform; }
 .icm-frow > .icm-fopen, .icm-frow > .icm-facts { position: relative; }
-.icm-fopen { flex: 1; min-width: 0; display: flex; align-items: center; gap: calc(8px * var(--icm-fs)); padding: calc(7px * var(--icm-fs)) 8px; font: inherit; font-size: calc(13px * var(--icm-fs)); text-align: left; cursor: pointer; color: inherit; background: none; border: 0; }
+.icm-fopen { flex: 1; min-width: 0; display: flex; align-items: center; gap: calc(8px * var(--icm-fs)); padding: calc(7px * var(--icm-fs)) 8px; font: inherit; font-size: 13px; text-align: left; cursor: pointer; color: inherit; background: none; border: 0; }
 .icm-fopen svg { color: var(--lumiverse-text-muted,#999); flex: 0 0 auto; width: calc(14px * var(--icm-fs)); height: calc(14px * var(--icm-fs)); }
 .icm-ficon { width: calc(20px * var(--icm-fs)); height: calc(20px * var(--icm-fs)); flex: 0 0 auto; border-radius: 4px; object-fit: cover; }
 .icm-count { font-size: calc(11px * var(--icm-fs)); }
@@ -94,26 +94,26 @@ export const PANEL_CSS = `
 
 /* ---- the grid ---- */
 .icm-grid { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: grid; gap: 10px; padding: 4px 10px 14px; align-content: start; }
-.icm-card { position: relative; display: flex; flex-direction: column; gap: 4px; min-width: 0;
+.icm-card { position: relative; display: flex; flex-direction: column; justify-content:flex-end; gap:0; width:100%; min-width:0; min-height:220px; aspect-ratio:3 / 4; border:1px solid var(--lumiverse-border); border-radius:18px; overflow:hidden; background:var(--lumiverse-bg); box-shadow:0 2px 10px rgba(0,0,0,.12);
   /* Off-screen cards are not painted or laid out until scrolled to. With a large
      library this is what keeps a sidebar drag smooth; the intrinsic size keeps
      the scrollbar honest so nothing jumps when they come into view. */
   content-visibility: auto; contain-intrinsic-size: auto 220px; }
 .icm-card.icm-view-compact .icm-cmeta { display: none; }
 .icm-card.icm-view-compact .icm-cname { font-size: 10px; }
-.icm-card.icm-view-compact .icm-thumb { border-radius: var(--lumiverse-radius); }
-.icm-thumb { position: relative; aspect-ratio: 2 / 3; min-height: 96px; border-radius: calc(var(--lumiverse-radius) + 2px); overflow: hidden; cursor: pointer; background: var(--lumiverse-fill); border: 1px solid var(--lumiverse-border); display: flex; align-items: center; justify-content: center; }
+.icm-thumb { position:absolute;inset:0;width:100%;height:100%;min-height:0;aspect-ratio:auto;border-radius:inherit;overflow:visible;cursor:pointer;background:var(--lumiverse-fill);display:block; }
+.icm-thumb::after {content:"";position:absolute;inset:35% 0 0;pointer-events:none;background:linear-gradient(to bottom,transparent,var(--lumiverse-bg) 88%);z-index:1;}
 .icm-thumb > img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; max-width: none; max-height: none; object-fit: cover; }
 .icm-card:hover .icm-thumb { border-color: var(--lumiverse-primary); transition: background-color .12s, border-color .12s; }
 .icm-card.icm-sel .icm-thumb { outline: 2px solid var(--lumiverse-primary); outline-offset: 1px; }
 .icm-initial { font-size: 24px; color: var(--lumiverse-text-dim,#888); }
 .icm-cname { font-size: 11px; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; }
-.icm-cmeta { display: flex; gap: 3px; flex-wrap: wrap; justify-content: center; }
+.icm-cmeta { position:relative;z-index:2;padding:0 12px 5px;display: flex; gap: 3px; flex-wrap: wrap; justify-content: center; }
 .icm-lsub { font-size: 10px; color: var(--lumiverse-text-muted,#999); }
-.icm-ctools { position: absolute; left: 3px; bottom: 3px; display: flex; gap: 3px; opacity: 0; }
+.icm-ctools { z-index:3;position: absolute; left:10px; top:48px; bottom:auto; display:flex; gap: 3px; opacity: 0; }
 .icm-card:hover .icm-ctools { opacity: 1; }
 .icm-tick { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; line-height: 20px; text-align: center; font-size: 12px; border-radius: 50%; background: var(--lumiverse-primary); color: #000; font-weight: 700; pointer-events: none; }
-.icm-card .icm-star { position: absolute; top: 3px; right: 3px; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; cursor: pointer; color: #fff; background: rgba(0,0,0,.5); border: 0; border-radius: 50%; opacity: 0; }
+.icm-card .icm-star { z-index:3;position: absolute; top: 10px; right: 10px; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; cursor: pointer; color: #fff; background: rgba(0,0,0,.5); border: 0; border-radius: 50%; opacity: 0; }
 .icm-card:hover .icm-star, .icm-card .icm-star.on { opacity: 1; }
 .icm-card .icm-star.on { color: #ffd54a; }
 

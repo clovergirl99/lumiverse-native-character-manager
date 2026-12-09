@@ -7,7 +7,7 @@
  * testable without a host.
  */
 
-import { isInside, normalizePath, pathKey } from './folders'
+import { homeFolder, isInside, normalizePath, pathKey } from './folders'
 
 export const SORT_FIELDS = ['name', 'recent', 'folder', 'most_chats'] as const
 export type SortField = (typeof SORT_FIELDS)[number]
@@ -59,7 +59,7 @@ export const DEFAULT_PREFS: Prefs = {
   sort: 'name',
   direction: 'asc',
   columns: 0,
-  cardSize: 108,
+  cardSize: 170,
   showNames: true,
   showTagsOnCard: true,
   showAvatars: true,
@@ -156,8 +156,11 @@ export function matches(character: Filterable, filter: FilterState): boolean {
   if (filter.favouritesOnly && !filter.favourites.has(character.id)) return false
 
   if (filter.folder) {
-    const same = pathKey(character.folder) === pathKey(filter.folder)
-    const inside = !filter.exactFolder && isInside(character.folder, filter.folder)
+    // Use the same virtual folder as the tree's counts. "No folder" is stored
+    // as an empty string, but is displayed under Unsorted without a data write.
+    const displayedFolder = homeFolder(character.folder)
+    const same = pathKey(displayedFolder) === pathKey(filter.folder)
+    const inside = !filter.exactFolder && isInside(displayedFolder, filter.folder)
     if (!same && !inside) return false
   }
 

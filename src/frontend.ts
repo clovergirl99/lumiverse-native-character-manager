@@ -13,13 +13,28 @@ const CSS = `
   .ncm-bar button{font:inherit;color:var(--lumiverse-text);background:var(--lumiverse-bg-elevated);border:1px solid var(--lumiverse-border);border-radius:5px;padding:5px 8px;cursor:pointer}
   .ncm-content{display:flex;flex:1 1 auto;flex-direction:column;min-height:0;width:100%}
   .ncm-original-mode .ncm-content{display:none}
-  .icm .ncm-card-info{display:flex;flex-direction:column;gap:2px;min-width:0}
+  .icm .ncm-card-info{position:relative;z-index:2;display:flex;flex-direction:column;gap:2px;min-width:0;padding:12px 12px 5px}
+  .icm-card .icm-cname{text-align:left;font-size:14px;font-weight:600}
+  html .icm-card>.stp-ikarus-card-host>.stp-card-extra{position:relative;z-index:2;margin:0;padding:0 12px 12px;gap:6px}
   .icm .icm-card>.stp-ikarus-card-host{display:contents}
   .icm .ncm-creator{font-size:10px;color:var(--lumiverse-text-dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .icm .ncm-creator>.icm-lmeta{display:inline-flex;margin-left:6px;vertical-align:middle}
   .icm .ncm-list-actions{display:flex;gap:4px;align-items:center;flex:0 0 auto}
   .icm .ncm-edit{display:inline-flex;align-items:center;justify-content:center;opacity:1;flex:0 0 auto;cursor:pointer}
-  .icm .icm-thumb>.ncm-edit{position:absolute;top:3px;right:29px}
+  .icm .icm-thumb>.ncm-edit{position:absolute;top:10px;left:10px;right:auto;width:30px;height:30px;border-radius:50%;z-index:3}
+  .ncm-collections{display:inline-flex;gap:0;flex:0 0 auto;border:1px solid var(--lumiverse-border);border-radius:6px;overflow:hidden}
+  .ncm-bar .ncm-collections button{display:flex;align-items:center;justify-content:center;width:28px;height:26px;padding:0;border:0;border-radius:0;background:transparent}
+  .ncm-bar .ncm-collections button+button{border-left:1px solid var(--lumiverse-border)}
+  .ncm-bar .ncm-collections button[aria-pressed="true"]{background:var(--lumiverse-primary-020,var(--lumiverse-fill));color:var(--lumiverse-primary)}
+  .ncm-collections svg{width:13px;height:13px}
+  .ncm-group-mode [data-ncm-original] [class*="_filterTabs_"]{display:none!important}
+  .ncm-group-status:empty{display:none}
+  /* One tools row; narrow drawers can scroll it without hiding controls. */
+  .ncm-content .icm-tools{flex-wrap:nowrap!important;overflow-x:auto;overflow-y:hidden;max-width:100%;min-width:0;gap:4px;scrollbar-width:thin}
+  .ncm-content .icm-tools>.icm-scope{flex:0 0 120px;max-width:120px;width:120px}
+  .ncm-content .icm-tools>select[title="Sort by"]{flex:0 0 94px;width:94px}
+  .ncm-content .icm-tools>.icm-iconbtn{width:28px;height:28px}
+  .ncm-content .icm-tools .icm-segbtn{width:26px}
   /* Natural row heights are required for theme grids with many cards. The
      original virtualizer's sizing/containment assumptions do not apply here. */
   .ncm-content .icm-grid{grid-auto-rows:max-content!important;align-items:start!important;contain:none!important}
@@ -42,6 +57,13 @@ const CSS = `
   .icm .icm-cmeta:has([data-stp-replaced-tag]):not(:has(.icm-lsub)):not(:has(.icm-pill:not([data-stp-replaced-tag]))){display:none}
   @media(hover:none){.icm .icm-ctools,.icm .icm-card .icm-star{opacity:1}}
 `
+
+const icon = (paths: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`
+const collections = `<div class="ncm-collections" role="group" aria-label="Character collections">
+  <button type="button" data-ncm-collection="all" title="All characters" aria-label="All characters" aria-pressed="true">${icon('<path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/>')}</button>
+  <button type="button" data-ncm-collection="favorites" title="Favourites" aria-label="Favourites" aria-pressed="false">${icon('<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9z"/>')}</button>
+  <button type="button" data-ncm-collection="groups" title="Group chats" aria-label="Group chats" aria-pressed="false">${icon('<circle cx="9" cy="8" r="3"/><path d="M3 21v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6M21 21v-2a6 6 0 0 0-3-5.2"/>')}</button>
+</div>`
 
 export async function setup(ctx: any): Promise<() => void> {
   let disposed = false
@@ -75,7 +97,7 @@ export async function setup(ctx: any): Promise<() => void> {
       if (mounts.has(root)) continue
       const original = [...root.children].find(child => child instanceof HTMLElement && !child.hasAttribute('data-spindle-ext') && !child.classList.contains('ncm-host')) as HTMLElement | undefined
       if (!original) continue
-      const wrapper = ctx.dom.inject(root, '<div class="ncm-bar"><span>Character Manager</span><button type="button" aria-pressed="false">Original view · import &amp; tools</button></div><div class="ncm-content"></div>', 'afterbegin') as HTMLElement
+      const wrapper = ctx.dom.inject(root, `<div class="ncm-bar">${collections}<button class="ncm-original-toggle" type="button" aria-pressed="false">Original view · import &amp; tools</button></div><div class="ncm-group-status" role="status"></div><div class="ncm-content"></div>`, 'afterbegin') as HTMLElement
       wrapper.classList.add('ncm-host')
       const host = mountPanel(patch => {
         settings = sanitizePanelSettings({ ...settings, ...patch }); save('library', settings)
@@ -85,17 +107,52 @@ export async function setup(ctx: any): Promise<() => void> {
       wrapper.querySelector('.ncm-content')!.appendChild(host.root)
       original.setAttribute('data-ncm-original', '')
       root.classList.add('ncm-mounted')
-      const toggle = wrapper.querySelector('button')!
-      toggle.addEventListener('click', () => {
-        const native = root.classList.toggle('ncm-original-mode')
+      const toggle = wrapper.querySelector<HTMLButtonElement>('.ncm-original-toggle')!
+      const collectionButtons = [...wrapper.querySelectorAll<HTMLButtonElement>('[data-ncm-collection]')]
+      let managerCollection: 'all' | 'favorites' = 'all'
+      const markCollection = (mode: string) => {
+        for (const button of collectionButtons) button.setAttribute('aria-pressed', String(button.dataset.ncmCollection === mode))
+      }
+      const updateToggle = () => {
+        const native = root.classList.contains('ncm-original-mode')
         toggle.textContent = native ? 'Return to Character Manager' : 'Original view · import & tools'
         toggle.setAttribute('aria-pressed', String(native))
+      }
+      for (const button of collectionButtons) button.addEventListener('click', () => {
+        const mode = button.dataset.ncmCollection
+        wrapper.querySelector('.ncm-group-status')!.textContent = ''
+        if (mode === 'groups') {
+          // Drive Lumiverse's real group-chat tab, preserving its search,
+          // creation, opening and deletion UI rather than copying chat data.
+          const nativeGroups = original.querySelector<HTMLButtonElement>('[class*="_filterTabs_"] button:has(svg.lucide-users-round)')
+          root.classList.add('ncm-original-mode')
+          if (nativeGroups) { nativeGroups.click(); root.classList.add('ncm-group-mode') }
+          else {
+            root.classList.remove('ncm-group-mode')
+            wrapper.querySelector('.ncm-group-status')!.textContent = 'Choose Group chats in the native tools below.'
+          }
+          markCollection('groups')
+        } else {
+          managerCollection = mode === 'favorites' ? 'favorites' : 'all'
+          root.classList.remove('ncm-original-mode', 'ncm-group-mode')
+          markCollection(managerCollection)
+          host.setCollection(managerCollection)
+          void host.reload()
+        }
+        updateToggle()
+      })
+      toggle.addEventListener('click', () => {
+        const native = root.classList.toggle('ncm-original-mode')
+        root.classList.remove('ncm-group-mode')
+        wrapper.querySelector('.ncm-group-status')!.textContent = ''
+        markCollection(managerCollection)
+        updateToggle()
         if (!native) void host.reload()
       })
       const destroy = () => {
         host.destroy(); ctx.dom.uninject(wrapper)
         original.removeAttribute('data-ncm-original')
-        root.classList.remove('ncm-mounted', 'ncm-original-mode')
+        root.classList.remove('ncm-mounted', 'ncm-original-mode', 'ncm-group-mode')
         mounts.delete(root)
       }
       mounts.set(root, { host, wrapper, original, destroy })

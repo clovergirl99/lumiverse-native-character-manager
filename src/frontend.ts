@@ -27,6 +27,10 @@ const CSS = `
   .icm .ncm-list-actions{display:flex;gap:4px;align-items:center;flex:0 0 auto}
   .icm .ncm-edit{display:inline-flex;align-items:center;justify-content:center;opacity:1;flex:0 0 auto;cursor:pointer}
   .icm .icm-thumb>.ncm-edit{position:absolute;top:10px;left:10px;right:auto;width:30px;height:30px;border-radius:50%;z-index:3}
+  .icm-card .icm-ctools{left:10px;top:48px;bottom:auto;opacity:1}
+  .icm-card .icm-ctools>.icm-mini{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;min-width:30px;min-height:30px;padding:0;border:0;border-radius:50%}
+  .icm-card .ncm-edit,.icm-card .icm-ctools>.icm-mini{background:rgba(0,0,0,.58);color:#fff}
+  .icm-card .ncm-edit svg,.icm-card .icm-ctools>.icm-mini svg{width:14px;height:14px;opacity:1;visibility:visible;color:inherit;stroke:currentColor;fill:none}
   .ncm-collections{display:inline-flex;gap:0;flex:0 0 auto;border:1px solid var(--lumiverse-border);border-radius:6px;overflow:hidden}
   .ncm-bar .ncm-collections button{display:flex;align-items:center;justify-content:center;width:28px;height:26px;padding:0;border:0;border-radius:0;background:transparent}
   .ncm-bar .ncm-collections button+button{border-left:1px solid var(--lumiverse-border)}

@@ -77,6 +77,13 @@ const server = http.createServer(async (req, res) => {
       assert.ok(measured.heights.every(height=>height>100));
       assert.ok(measured.photoHeights.every(height=>height>90));
       await page.mouse.up();
+      if (!themeCss) {
+        const stack=await page.locator('[data-icm-id="a"]').evaluate(card=>{
+          const info=selector=>{const element=card.querySelector(selector),box=element.getBoundingClientRect(),svg=element.querySelector('svg');return{x:box.x,y:box.y,width:box.width,height:box.height,stroke:getComputedStyle(svg).stroke}};
+          return{edit:info('.ncm-edit'),move:info('[title="Move to a folder"]')};
+        });
+        assert.equal(stack.edit.x,stack.move.x);assert.equal(stack.edit.width,30);assert.equal(stack.move.width,30);assert.equal(stack.edit.height,stack.move.height);assert.equal(stack.move.y-stack.edit.y-stack.edit.height,8);assert.equal(stack.edit.stroke,'rgb(255, 255, 255)');assert.equal(stack.move.stroke,stack.edit.stroke);
+      }
       if (themeCss) {
         const controls=await page.locator('[data-icm-id="a"]').evaluate(card=>{
           const bounds=selector=>{const r=card.querySelector(selector).getBoundingClientRect();return {y:r.y,width:r.width,height:r.height}};

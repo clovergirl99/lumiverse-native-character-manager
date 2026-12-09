@@ -4,6 +4,10 @@ Ikarus-style organization **inside Lumiverse's existing Characters tab**, with r
 
 Based on [IkarusV's Character Manager v2.6.1](https://github.com/IkarusV/Ikarus-char-manager-Lumiverse-ext-/tree/6da6ef8459f28d5b810c836bb1706ae2e7dbdbfe), used under the MIT license. This is an independent adaptation, not an official Ikarus release.
 
+## v1.1.3 — aligned portrait controls
+
+Default Edit and Move buttons share a 30px circular shape, left alignment, and 8px vertical spacing. Both use visible white SVG strokes. Angel.OS can continue applying its own native titlebar treatment. Includes the v1.1.2 persistence fix below.
+
 ## v1.1.2 — settings survive reloads and updates
 
 Fixed rejected persistence keys: settings now use Lumiverse's required `module:path` format (`manager:library` and `manager:preferences`) under the stable extension identifier. The old bare keys were rejected by current Lumiverse, so earlier changes could exist only in memory and disappear on reload. Previously rejected saves cannot be recovered; settings may need configuring once after this update. Changes made afterward are saved to the account's extension settings and retained across updates.

@@ -1,2 +1,56 @@
-# lumiverse-native-character-manager
-Ikarus-style organization in Lumiverse’s existing Characters tab, with native editing and Shared Tag Picker support.
+# Native Character Manager
+
+Ikarus-style organization **inside Lumiverse's existing Characters tab**, with real **Edit character** buttons that open Lumiverse's native editor.
+
+Based on [IkarusV's Character Manager v2.6.1](https://github.com/IkarusV/Ikarus-char-manager-Lumiverse-ext-/tree/6da6ef8459f28d5b810c836bb1706ae2e7dbdbfe), used under the MIT license. This is an independent adaptation, not an official Ikarus release.
+
+## Install
+
+In Lumiverse, open **Extensions → Add Extension → Install from Source** and paste:
+
+```text
+https://github.com/clovergirl99/lumiverse-native-character-manager
+```
+
+Enable it, grant its requested character/UI permissions, then open the usual **Characters** tab. There is no additional sidebar tab. The checked-in `dist/frontend.js` is ready to install on Android and desktop; no ZIP or build step is needed.
+
+You can disable the original Ikarus extension if you no longer want its separate Characters panel. Keep **Shared Tag Picker v2.5.0 or newer** enabled for the Tag list, category colors/dividers, Manage tags, and plain-text creator-note previews.
+
+## Features
+
+- Nested folders, breadcrumbs, folder counts, and search across your library.
+- Folder icons, colors, uploaded banners, banner crop/zoom/opacity, and adjustable folder height.
+- Create folders from a suggested tag or creator; organize matching cards in the same step.
+- Grid, small tiles, and list views, with card sizes, columns, sorting, paging, and display preferences.
+- Include/exclude tag filters, shared favorites, chat counts, and batch selection/moves.
+- Edit buttons in every view and an Edit character entry in the card context menu. These call `ctx.host.surfaces.invoke({kind: 'modal', id: 'character_editor'}, {id})`, the supported host action for Lumiverse's real editor. They do not open a chat.
+- **Original view · import & tools** switches to Lumiverse's untouched browser within the same tab. Use it for native imports, new-character creation, group chats, and other native tools. Return to the manager afterward.
+- Native-compatible card class aliases let existing Angel.OS character-grid and landscape-list CSS apply. No pink theme is forced on other themes.
+
+The extension mounts its enhanced browser in the existing tab and keeps the native browser mounted behind the Original view switch. It does not modify Lumiverse's application files. Disabling it removes its surface and restores the native browser.
+
+## Settings and data
+
+Real characters, tags, favorites, and top-level folders use your existing Lumiverse library. Nested placements and folder artwork/preferences are saved in this extension's own Lumiverse settings. Like Ikarus, nested assignments can be specific to this manager rather than extra flat folder names in the native browser.
+
+Simply opening the tab does **not** move unfiled cards, clean up folders, or change character data. Folder and favorite writes happen when you explicitly use those controls. Existing Ikarus-specific assignments and uploaded artwork are not automatically copied from its separate extension storage.
+
+## Development and validation
+
+```sh
+bun run build
+bun test
+```
+
+The folder/filter/sorting suite contains 85 tests. The browser check exercises the compiled frontend at phone and desktop sizes, native editor IDs, all three views, the Original view switch, settings, and cleanup:
+
+```sh
+npm install
+npm run test:browser
+```
+
+Set `CHROME_PATH` if Chrome is installed in a different location. Integration was also checked with Shared Tag Picker v2.5.0 and the supplied full Angel.OS Light/landscape-list theme. Browser checks use a local host fixture, not your live library.
+
+## License
+
+MIT. Original folder/panel implementation copyright © 2026 IkarusV; attribution is retained in [LICENSE](LICENSE). Adaptations add native-tab mounting, native editing, theme-compatible markup, user-scoped settings, and reversible lifecycle handling.

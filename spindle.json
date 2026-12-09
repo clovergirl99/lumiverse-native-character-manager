@@ -1,0 +1,10 @@
+{
+  "version": "1.0.0",
+  "name": "Native Character Manager",
+  "identifier": "native_character_manager",
+  "author": "clovergirl99; based on IkarusV's MIT-licensed Character Manager",
+  "description": "Nested folders, banners, filters, sorting and batch organization in the existing Characters tab, with native character editing and Shared Tag Picker compatibility.",
+  "permissions": ["characters", "ui_panels"],
+  "entry_frontend": "dist/frontend.js",
+  "minimum_lumiverse_version": "1.3.0"
+}

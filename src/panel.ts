@@ -1,0 +1,2432 @@
+import {
+  buildTree,
+  DEFAULT_PANEL_SETTINGS,
+  DEFAULT_FACE_OPACITY,
+  FACE_OPACITY_MIN,
+  FACE_OPACITY_MAX,
+  FACE_ZOOM_MIN,
+  FACE_ZOOM_MAX,
+  flatten,
+  homeFolder,
+  isInside,
+  moveStyles,
+  normalizePath,
+  parentOf,
+  pathKey,
+  planRename,
+  sanitizePanelSettings,
+  segmentsOf,
+  setStyle,
+  styleOf,
+  trailFor,
+  UNSORTED,
+  type FolderNode,
+  type FolderStyle,
+  type PanelSettings,
+} from './folders'
+import {
+  CARD_SIZE_MIN,
+  CARD_SIZE_MAX,
+  FOLDER_SCALE_MIN,
+  FOLDER_SCALE_MAX,
+  clampScale,
+  DEFAULT_PREFS,
+  SORT_FIELDS,
+  VIEW_MODES,
+  cycleTag,
+  foldText,
+  gridTemplate,
+  matches,
+  sanitizePrefs,
+  sortList,
+  tagIndex,
+  type Prefs,
+  type SearchScope,
+  type SortField,
+  type ViewMode,
+} from './prefs'
+import {
+  createFolder,
+  listCharacters,
+  listChats,
+  listFavourites,
+  listFolders,
+  openCharacterChat,
+  setFavourite,
+  setManyFolders,
+  type CharacterRecord,
+} from './api'
+
+/**
+ * The character panel.
+ *
+ * Built as a real application surface rather than a list of images: a toolbar
+ * with view/sort/size/filter, folder navigation with a breadcrumb, a tag filter,
+ * batch mode with a persistent action bar, per-card chat counts, and a settings
+ * page for everything that is a preference rather than a one-off action.
+ *
+ * It owns its DOM and state. Nothing here reads or writes the host's own
+ * character browser; the only shared things are the folder strings and the
+ * favourites setting, so the two views agree without depending on each other.
+ */
+
+export interface PanelHost {
+  root: HTMLElement
+  paint: () => void
+  reload: () => Promise<void>
+  /** Take over settings that arrived from storage after the panel mounted. */
+  adopt: (settings: PanelSettings, prefs: Prefs) => void
+  destroy: () => void
+}
+
+interface State {
+  settings: PanelSettings
+  prefs: Prefs
+  characters: CharacterRecord[]
+  /**
+   * Every character as this panel sees it: its own sub-folder assignment
+   * (`state.settings.assignments`) folded into the host's real folder, so the
+   * whole panel can keep working with one path per card.
+   */
+  cards: CharacterRecord[]
+  folders: string[]
+  favourites: Set<string>
+  /** Newest chat name + time per character, filled lazily. */
+  chats: Map<string, { count: number; last: number; name: string }>
+  loading: boolean
+  busy: string
+  error: string
+  notice: string
+  query: string
+  includeTags: string[]
+  excludeTags: string[]
+  favouritesOnly: boolean
+  selection: Set<string>
+  batch: boolean
+  /** Folder being browsed; '' = root, null = show everything (search). */
+  folder: string | null
+  page: number
+  showSettings: boolean
+  tagMenuOpen: boolean
+}
+
+export function mountPanel(
+  saveSettings: (patch: Partial<PanelSettings>) => void,
+  savePrefs: (patch: Partial<Prefs>) => void,
+  initial: { settings?: unknown; prefs?: unknown },
+  actions: { openEditor: (id: string) => void | Promise<void> },
+): PanelHost {
+  const state: State = {
+    settings: sanitizePanelSettings(initial.settings),
+    prefs: sanitizePrefs(initial.prefs),
+    characters: [],
+    cards: [],
+    folders: [],
+    favourites: new Set(),
+    chats: new Map(),
+    loading: false,
+    busy: '',
+    error: '',
+    notice: '',
+    query: '',
+    includeTags: [],
+    excludeTags: [],
+    favouritesOnly: false,
+    selection: new Set(),
+    batch: false,
+    folder: '',
+    page: 0,
+    showSettings: false,
+    tagMenuOpen: false,
+  }
+
+  const root = document.createElement('div')
+  root.className = 'icm _browser_ncm'
+
+  let disposed = false
+  const timers: ReturnType<typeof setTimeout>[] = []
+  /** Filtered+sorted list, keyed by the inputs that produced it. */
+  let visibleCache: { key: string; list: CharacterRecord[] } = { key: '', list: [] }
+  /** True while the one-time `Unsorted` sweep is running. */
+  /** True while the sidebar is being dragged and the layout is frozen. */
+  let frozen = false
+  let frozenWidth = ''
+
+  // ------------------------------------------------------------- helpers ----
+
+  const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] => {
+    const node = document.createElement(tag)
+    if (cls) node.className = cls
+    if (text !== undefined) node.textContent = text
+    return node
+  }
+
+  const button = (label: string, cls = 'icm-btn'): HTMLButtonElement => {
+    const node = el('button', cls, label)
+    node.type = 'button'
+    return node
+  }
+
+  const icon = (path: string, size = 14): SVGSVGElement => {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+    svg.setAttribute('viewBox', '0 0 24 24')
+    svg.setAttribute('width', String(size))
+    svg.setAttribute('height', String(size))
+    svg.setAttribute('fill', 'none')
+    svg.setAttribute('stroke', 'currentColor')
+    svg.setAttribute('stroke-width', '2')
+    svg.setAttribute('stroke-linecap', 'round')
+    svg.setAttribute('stroke-linejoin', 'round')
+    for (const d of path.split('|')) {
+      const p = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+      p.setAttribute('d', d)
+      svg.appendChild(p)
+    }
+    return svg
+  }
+
+  /** A creator string that can reasonably be used as a folder name. */
+  const NAME_LIKE = /^[^,<>{}\[\]|]{1,40}$/
+
+  const ICONS = {
+    search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z|M21 21l-4.3-4.3',
+    folder: 'M3 7a2 2 0 0 1 2-2h4l2 2h6a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z',
+    plus: 'M12 5v14|M5 12h14',
+    refresh: 'M21 12a9 9 0 1 1-3-6.7|M21 3v6h-6',
+    grid: 'M3 3h7v7H3z|M14 3h7v7h-7z|M3 14h7v7H3z|M14 14h7v7h-7z',
+    compact: 'M3 3h4v4H3z|M9 3h4v4H9z|M15 3h4v4h-4z|M21 3h0|M3 9h4v4H3z|M9 9h4v4H9z|M15 9h4v4h-4z|M3 15h4v4H3z|M9 15h4v4H9z|M15 15h4v4h-4z',
+    list: 'M8 6h13|M8 12h13|M8 18h13|M3 6h.01|M3 12h.01|M3 18h.01',
+    sort: 'M3 6h18|M7 12h10|M11 18h2',
+    star: 'M12 3l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.8 6.2 20.9l1.1-6.5L2.6 9.8l6.5-.9z',
+    gear: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z|M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2 2 2 0 1 1-4 0 1.7 1.7 0 0 0-1.1-1.6 1.7 1.7 0 0 0-1.9.4l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.7 1.7 0 0 0 3 15a2 2 0 1 1 0-4 1.7 1.7 0 0 0 1.6-1.1 1.7 1.7 0 0 0-.4-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.7 1.7 0 0 0 9 4.6a2 2 0 1 1 4 0 1.7 1.7 0 0 0 1.1 1.6 1.7 1.7 0 0 0 1.9-.4l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.4 1.9V11a2 2 0 1 1 0 4z',
+    batch: 'M9 11l3 3L22 4|M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11',
+    chevron: 'M9 18l6-6-6-6',
+    up: 'M18 15l-6-6-6 6',
+    down: 'M6 9l6 6 6-6',
+    tag: 'M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0l-7.2-7.2A2 2 0 0 1 3 12V5a2 2 0 0 1 2-2h7a2 2 0 0 1 1.4.6l7.2 7.2a2 2 0 0 1 0 2.6z|M7 7h.01',
+    trash: 'M3 6h18|M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2|M6 6l1 14a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1l1-14',
+    pencil: 'M12 20h9|M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z',
+    palette: 'M12 21a9 9 0 1 1 0-18c5 0 9 3.6 9 8 0 2.5-2 4-4 4h-1a2 2 0 0 0-1 3.7A2 2 0 0 1 12 21z',
+    move: 'M5 9l-3 3 3 3|M9 5l3-3 3 3|M15 19l-3 3-3-3|M19 9l3 3-3 3|M2 12h20|M12 2v20',
+    chat: 'M21 11.5a8.4 8.4 0 0 1-9 8.5 9 9 0 0 1-4-1L3 21l1.9-5a8.4 8.4 0 0 1-.9-3.5 8.4 8.4 0 0 1 9-8.5 8.4 8.4 0 0 1 8 7.5z',
+    close: 'M18 6L6 18|M6 6l12 12',
+    freeze: 'M12 3v18|M8 7l8 4|M8 17l8-4|M4 4l3 3|M20 4l-3 3',
+  }
+
+  let reloadRevision = 0
+  // -------------------------------------------------------------- loading ----
+
+  async function reload(): Promise<void> {
+    const revision = ++reloadRevision
+    state.loading = true
+    state.error = ''
+    paint()
+    try {
+      const [characters, folders, favourites] = await Promise.all([listCharacters(), listFolders(), listFavourites()])
+      if (disposed || revision !== reloadRevision) return
+      visibleCache = { key: '', list: [] }
+      state.characters = characters
+      state.cards = materialise(characters)
+      state.folders = folders
+      state.favourites = new Set(favourites)
+      state.page = 0
+    } catch (error) {
+      if (disposed || revision !== reloadRevision) return
+      state.error = `Could not read your library: ${String((error as Error)?.message ?? error)}`
+    } finally {
+      if (!disposed && revision === reloadRevision) { state.loading = false; paint() }
+    }
+    if (!disposed && revision === reloadRevision) void loadChats()
+  }
+
+  /** Chat counts and last-used times, in the background, a few at a time. */
+  async function loadChats(): Promise<void> {
+    const wanted = state.characters.map((character) => character.id).filter((id) => !state.chats.has(id))
+    if (!wanted.length) return
+    const queue = [...wanted]
+    const worker = async (): Promise<void> => {
+      for (;;) {
+        const id = queue.shift()
+        if (!id || disposed) return
+        const chats = await listChats(id)
+        state.chats.set(id, {
+          count: chats.length,
+          last: chats[0]?.updatedAt ?? 0,
+          name: chats[0]?.name ?? '',
+        })
+      }
+    }
+    // Four at a time: enough to feel instant, not enough to hammer the host.
+    await Promise.all([worker(), worker(), worker(), worker()])
+    if (!disposed) paint()
+  }
+
+  // ------------------------------------------------------------- the tree ----
+
+  /**
+   * The panel's own view of every character.
+   *
+   * A card's path here is its real host folder plus the sub-folder this panel
+   * assigned to it. The host is never told about the second part, which is what
+   * keeps the native Characters tab flat and usable: `Cartoon/WinxClub/Stella`
+   * exists for us, `Cartoon` is all the host ever sees.
+   */
+  function materialise(characters: CharacterRecord[]): CharacterRecord[] {
+    const map = state.settings.assignments
+    return characters.map((character) => {
+      const base = normalizePath(String(character.folder ?? ''))
+      const sub = String(map[character.id] ?? '').trim()
+      if (!sub) return { ...character, folder: base }
+      return { ...character, folder: normalizePath([base, sub].filter(Boolean).join('/')) }
+    })
+  }
+
+  /** Remember where a card sits in this panel, without writing it to the host. */
+  function assign(ids: string[], sub: string): void {
+    const map = { ...state.settings.assignments }
+    for (const id of ids) {
+      if (sub) map[id] = sub
+      else delete map[id]
+    }
+    state.settings.assignments = map
+    saveSettings({ assignments: map })
+  }
+
+  function tree(): FolderNode[] {
+    const counts = new Map<string, number>()
+    for (const character of state.cards) {
+      // An unfiled character counts under `Unsorted`, never at the top level.
+      const folder = homeFolder(character.folder)
+      counts.set(folder, (counts.get(folder) ?? 0) + 1)
+    }
+    const empty = state.settings.emptyFolders.filter((path) => !counts.has(normalizePath(path)))
+    return buildTree(counts, empty)
+  }
+
+  /**
+   * The characters the current view should show, already sorted.
+   *
+   * Two different questions, deliberately answered differently:
+   *  - **browsing a folder** shows only the characters filed DIRECTLY in it, like
+   *    a file manager; nested folders are separate rows with their own totals.
+   *  - **searching** looks through the whole library, because a search that
+   *    ignored subfolders would be useless.
+   */
+  function visible(): CharacterRecord[] {
+    const signature = JSON.stringify([
+      state.query, state.prefs.searchScope, state.folder,
+      state.includeTags, state.excludeTags, state.favouritesOnly,
+      state.prefs.sort, state.prefs.direction,
+      state.characters.length, state.chats.size, [...state.favourites].length,
+    ])
+    if (signature === visibleCache.key) return visibleCache.list
+
+    const searching = Boolean(state.query.trim())
+    const filter = {
+      query: state.query,
+      scope: state.prefs.searchScope,
+      // Browsing: exact folder. Searching: everywhere the other filters allow.
+      folder: searching ? '' : state.folder === null ? '' : state.folder,
+      exactFolder: true,
+      includeTags: state.includeTags,
+      excludeTags: state.excludeTags,
+      favouritesOnly: state.favouritesOnly,
+      favourites: state.favourites,
+    }
+    const list = state.cards.filter((character) => matches(character, filter))
+    // `most_chats` is not a character field (it lives in the chat counts), so it
+    // sorts here and skips the generic pass; everything else uses sortList.
+    let sorted: CharacterRecord[]
+    if (state.prefs.sort === 'most_chats') {
+      const dir = state.prefs.direction === 'desc' ? -1 : 1
+      sorted = [...list].sort((a, b) => {
+        const diff = (state.chats.get(a.id)?.count ?? 0) - (state.chats.get(b.id)?.count ?? 0)
+        return diff !== 0 ? diff * dir : a.name.localeCompare(b.name)
+      })
+    } else {
+      sorted = sortList(list, { sort: state.prefs.sort, direction: state.prefs.direction })
+    }
+    visibleCache = { key: signature, list: sorted }
+    return sorted
+  }
+
+  // -------------------------------------------------------------- painting ----
+
+  function paint(): void {
+    if (disposed) return
+    const focused = document.activeElement
+    const focusKey = focused instanceof HTMLElement ? focused.dataset.icmFocus : undefined
+    const caret = focused instanceof HTMLInputElement ? focused.selectionStart : null
+
+    root.textContent = ''
+    if (state.showSettings) {
+      paintSettings()
+      return
+    }
+
+    paintToolbar()
+    paintFolderBar()
+    if (state.loading) {
+      root.appendChild(el('div', 'icm-empty', 'Reading your library…'))
+      return
+    }
+    if (state.error) root.appendChild(el('div', 'icm-err icm-pad', state.error))
+    paintBody()
+    paintBatchBar()
+
+    if (focusKey) {
+      const node = root.querySelector<HTMLElement>(`[data-icm-focus="${focusKey}"]`)
+      node?.focus()
+      if (node instanceof HTMLInputElement && caret !== null) node.setSelectionRange(caret, caret)
+    }
+  }
+
+  /** Re-apply the current card size to the existing grid, without a rebuild. */
+  function applyCardSize(): void {
+    const grid = root.querySelector<HTMLElement>('.icm-grid')
+    if (!grid) return
+    grid.style.gridTemplateColumns = gridTemplate(state.prefs)
+    grid.style.setProperty('--icm-card', `${state.prefs.cardSize}px`)
+  }
+
+  /**
+   * How many characters to put in the DOM for the chosen card size.
+   *
+   * A panel can hold hundreds of characters; putting every card in the DOM means
+   * hundreds of images and layers to re-lay-out on every frame while the sidebar
+   * is dragged. The window grows with the card size so the visible area is always
+   * covered, and the rest is one click away on the pager. This is what keeps
+   * resizing smooth, which matters more than rendering off-screen cards.
+   */
+  function renderLimit(): number {
+    const base = 160
+    const scale = Math.round(3200 / Math.max(1, state.prefs.cardSize))
+    return Math.min(state.prefs.perPage, Math.max(48, Math.min(base, scale)))
+  }
+
+  function paintToolbar(): void {
+    const bar = el('div', 'icm-toolbar')
+
+    const searchWrap = el('div', 'icm-searchwrap')
+    searchWrap.appendChild(icon(ICONS.search, 14))
+    const search = el('input', 'icm-search') as HTMLInputElement
+    search.type = 'search'
+    search.placeholder = 'Search characters…'
+    search.value = state.query
+    search.dataset.icmFocus = 'search'
+    search.addEventListener('input', () => {
+      state.query = search.value
+      if (state.query.trim()) state.folder = null
+      else if (state.folder === null) state.folder = ''
+      state.page = 0
+      paint()
+    })
+    searchWrap.appendChild(search)
+    if (state.query) {
+      const clear = button('', 'icm-iconbtn')
+      clear.appendChild(icon(ICONS.close, 12))
+      clear.title = 'Clear search'
+      clear.addEventListener('click', () => {
+        state.query = ''
+        state.folder = ''
+        paint()
+      })
+      searchWrap.appendChild(clear)
+    }
+    bar.appendChild(searchWrap)
+
+    const add = button('', 'icm-iconbtn')
+    add.appendChild(icon(ICONS.plus, 15))
+    add.title = 'New folder — a / nests it'
+    add.addEventListener('click', () => void newFolder())
+    bar.appendChild(add)
+
+    const refresh = button('', 'icm-iconbtn')
+    refresh.appendChild(icon(ICONS.refresh, 14))
+    refresh.title = 'Reload the library'
+    refresh.addEventListener('click', () => void reload())
+    bar.appendChild(refresh)
+
+    root.appendChild(bar)
+
+    // Row two: scope · view · sort · size · filters
+    const tools = el('div', 'icm-tools')
+
+    const scope = el('select', 'icm-select icm-scope') as HTMLSelectElement
+    for (const [value, label] of [
+      ['metadata', 'Names, creators & tags'],
+      ['name', 'Names only'],
+      ['all', 'Everything'],
+    ] as Array<[SearchScope, string]>) {
+      const option = el('option') as HTMLOptionElement
+      option.value = value
+      option.textContent = label
+      scope.appendChild(option)
+    }
+    scope.value = state.prefs.searchScope
+    scope.title = 'What the search looks at'
+    scope.addEventListener('change', () => {
+      state.prefs = { ...state.prefs, searchScope: scope.value as SearchScope }
+      savePrefs({ searchScope: state.prefs.searchScope })
+      paint()
+    })
+    tools.appendChild(scope)
+
+    const views: Array<[ViewMode, string, string]> = [
+      ['grid', 'Grid', ICONS.grid],
+      ['compact', 'Small tiles', ICONS.compact],
+      ['list', 'List', ICONS.list],
+    ]
+    const viewGroup = el('div', 'icm-seg')
+    for (const [mode, title, glyph] of views) {
+      const node = button('', `icm-segbtn${state.prefs.view === mode ? ' on' : ''}`)
+      node.appendChild(icon(glyph, 14))
+      node.title = title
+      node.addEventListener('click', () => {
+        state.prefs = { ...state.prefs, view: mode }
+        savePrefs({ view: mode })
+        paint()
+      })
+      viewGroup.appendChild(node)
+    }
+    tools.appendChild(viewGroup)
+
+    const direction = button('', 'icm-iconbtn')
+    direction.appendChild(icon(state.prefs.direction === 'asc' ? ICONS.up : ICONS.down, 14))
+    direction.title = state.prefs.direction === 'asc' ? 'Ascending' : 'Descending'
+    direction.addEventListener('click', () => {
+      state.prefs = { ...state.prefs, direction: state.prefs.direction === 'asc' ? 'desc' : 'asc' }
+      savePrefs({ direction: state.prefs.direction })
+      paint()
+    })
+    tools.appendChild(direction)
+
+    const sort = el('select', 'icm-select') as HTMLSelectElement
+    for (const [value, label] of [
+      ['name', 'Name'],
+      ['recent', 'Last updated'],
+      ['folder', 'Folder'],
+      ['most_chats', 'Most chats'],
+    ] as Array<[SortField, string]>) {
+      const option = el('option') as HTMLOptionElement
+      option.value = value
+      option.textContent = label
+      sort.appendChild(option)
+    }
+    sort.value = state.prefs.sort
+    sort.title = 'Sort by'
+    sort.addEventListener('change', () => {
+      state.prefs = { ...state.prefs, sort: sort.value as SortField }
+      savePrefs({ sort: state.prefs.sort })
+      paint()
+    })
+    tools.appendChild(sort)
+
+    // Size slider: the quickest way to make the panel feel yours.
+    if (state.prefs.view !== 'list') {
+      const size = el('input', 'icm-slider') as HTMLInputElement
+      size.type = 'range'
+      size.min = String(CARD_SIZE_MIN)
+      size.max = String(CARD_SIZE_MAX)
+      size.step = '4'
+      size.value = String(state.prefs.cardSize)
+      size.title = `Card size (${state.prefs.cardSize}px)`
+      size.dataset.icmFocus = 'size'
+      size.addEventListener('input', () => {
+        // Live resizing must not rebuild the whole panel mid-drag: restyling the
+        // grid is one layout pass, a rebuild is hundreds of nodes and images.
+        state.prefs = { ...state.prefs, cardSize: Number(size.value), columns: 0 }
+        applyCardSize()
+        size.title = `Card size (${state.prefs.cardSize}px)`
+      })
+      size.addEventListener('change', () => savePrefs({ cardSize: state.prefs.cardSize, columns: 0 }))
+      tools.appendChild(size)
+    }
+
+    const starFilter = button('', `icm-iconbtn${state.favouritesOnly ? ' on' : ''}`)
+    starFilter.appendChild(icon(ICONS.star, 14))
+    starFilter.title = state.favouritesOnly ? 'Showing favourites only' : 'Show favourites only'
+    starFilter.addEventListener('click', () => {
+      state.favouritesOnly = !state.favouritesOnly
+      paint()
+    })
+    tools.appendChild(starFilter)
+
+    const tagBtn = button('', `icm-iconbtn${state.includeTags.length || state.excludeTags.length ? ' on' : ''}`)
+    tagBtn.appendChild(icon(ICONS.tag, 14))
+    tagBtn.title = 'Filter by tag'
+    tagBtn.addEventListener('click', () => {
+      state.tagMenuOpen = !state.tagMenuOpen
+      paint()
+    })
+    tools.appendChild(tagBtn)
+
+    const batchBtn = button('', `icm-iconbtn${state.batch ? ' on' : ''}`)
+    batchBtn.appendChild(icon(ICONS.batch, 14))
+    batchBtn.title = state.batch ? 'Leave batch select' : 'Batch select'
+    batchBtn.addEventListener('click', () => {
+      state.batch = !state.batch
+      if (!state.batch) state.selection.clear()
+      paint()
+    })
+    tools.appendChild(batchBtn)
+
+    const gear = button('', 'icm-iconbtn')
+    gear.appendChild(icon(ICONS.gear, 14))
+    gear.title = 'Panel settings'
+    gear.addEventListener('click', () => {
+      state.showSettings = true
+      paint()
+    })
+    tools.appendChild(gear)
+
+    // Freeze toggle: the escape hatch when the automatic grip detection misses.
+    const freezeBtn = button('', `icm-iconbtn${state.prefs.freezeWhileResizing ? ' on' : ''}`)
+    freezeBtn.appendChild(icon(ICONS.freeze, 14))
+    freezeBtn.title = state.prefs.freezeWhileResizing
+      ? 'Smooth resize is ON — the grid holds still while you drag the sidebar'
+      : 'Smooth resize is OFF — the grid resizes live'
+    freezeBtn.addEventListener('click', toggleFreeze)
+    tools.appendChild(freezeBtn)
+
+    root.appendChild(tools)
+
+    if (state.tagMenuOpen) paintTagMenu()
+    if (state.includeTags.length || state.excludeTags.length) {
+      const chips = el('div', 'icm-chips icm-pad')
+      for (const tag of state.includeTags) chips.appendChild(tagChip(tag, 'in'))
+      for (const tag of state.excludeTags) chips.appendChild(tagChip(tag, 'out'))
+      const clear = button('Clear', 'icm-chipbtn')
+      clear.addEventListener('click', () => {
+        state.includeTags = []
+        state.excludeTags = []
+        paint()
+      })
+      chips.appendChild(clear)
+      root.appendChild(chips)
+    }
+  }
+
+  function tagChip(tag: string, kind: 'in' | 'out'): HTMLElement {
+    const chip = el('button', `icm-chip ${kind === 'in' ? 'icm-chip-in' : 'icm-chip-out'}`)
+    chip.append(el('span', undefined, tag), el('span', 'icm-chipx', kind === 'in' ? '✓' : '⊘'))
+    chip.title = kind === 'in' ? 'Required — click to exclude' : 'Excluded — click to clear'
+    chip.addEventListener('click', () => {
+      const next = cycleTag(tag, state.includeTags, state.excludeTags)
+      state.includeTags = next.include
+      state.excludeTags = next.exclude
+      paint()
+    })
+    return chip
+  }
+
+  function paintTagMenu(): void {
+    const menu = el('div', 'icm-tagmenu')
+    const tags = tagIndex(state.cards)
+    if (!tags.length) {
+      menu.appendChild(el('div', 'icm-hint', 'No tags in your library.'))
+      root.appendChild(menu)
+      return
+    }
+    const scroll = el('div', 'icm-tagscroll')
+    for (const { tag, count } of tags) {
+      const isIn = state.includeTags.some((entry) => foldText(entry) === foldText(tag))
+      const isOut = state.excludeTags.some((entry) => foldText(entry) === foldText(tag))
+      const row = button('', `icm-tagrow${isIn ? ' in' : ''}${isOut ? ' out' : ''}`)
+      row.append(el('span', 'icm-tagname', tag), el('span', 'icm-count', String(count)))
+      row.addEventListener('click', () => {
+        const next = cycleTag(tag, state.includeTags, state.excludeTags)
+        state.includeTags = next.include
+        state.excludeTags = next.exclude
+        paint()
+      })
+      scroll.appendChild(row)
+    }
+    menu.appendChild(scroll)
+    root.appendChild(menu)
+  }
+
+  /** Breadcrumb + the folder list for the level being browsed. */
+  function paintFolderBar(): void {
+    const nodes = tree()
+    const here = state.folder
+    const crumbs = el('div', 'icm-crumbs icm-pad')
+
+    const all = button('All', 'icm-crumb')
+    if (here === '' && !state.query) all.classList.add('icm-cur')
+    all.addEventListener('click', () => {
+      state.folder = ''
+      state.query = ''
+      state.page = 0
+      paint()
+    })
+    crumbs.appendChild(all)
+
+    if (here) {
+      for (const node of trailFor(nodes, here)) {
+        crumbs.appendChild(icon(ICONS.chevron, 10))
+        const link = button(node.name, 'icm-crumb')
+        if (pathKey(node.path) === pathKey(here)) link.classList.add('icm-cur')
+        link.addEventListener('click', () => {
+          state.folder = node.path
+          state.page = 0
+          paint()
+        })
+        crumbs.appendChild(link)
+      }
+    }
+    if (state.query) {
+      crumbs.appendChild(el('span', 'icm-crumbnote', `· ${place()}`))
+    }
+    root.appendChild(crumbs)
+  }
+
+  function place(): string {
+    if (state.query) return `results for "${state.query}"`
+    const level = state.folder ? trailFor(tree(), state.folder).map((n) => n.name).join(' / ') : 'All folders'
+    return level
+  }
+
+  /** The main area: subfolders, then the characters at this level. */
+  function paintBody(): void {
+    const nodes = tree()
+    const here = state.folder
+    const trail = here ? trailFor(nodes, here) : []
+    const children = here === null ? [] : trail.length ? trail[trail.length - 1].children : nodes
+
+    // Subfolders only when browsing, never during a search: a search is a list.
+    // Every level gets a "New folder" row, so the plus button is not the only way
+    // in: inside winxClub you see the affordance right there, where it is needed.
+    if (!state.query) {
+      const list = el('div', 'icm-folderlist icm-pad')
+      for (const node of children) list.appendChild(folderRow(node))
+      list.appendChild(newFolderRow())
+      root.appendChild(list)
+    }
+
+    // Browsing the top level is a list of folders: showing every character there
+    // as well made the page feel like one long wall instead of a library, and it
+    // is the same choice the native browser makes.
+    const browsingRoot = !state.query && !here && children.length > 0
+
+    const list = browsingRoot ? [] : visible()
+    if (!list.length) {
+      if (!browsingRoot) {
+        root.appendChild(el('div', 'icm-empty', state.query ? 'Nothing matches those filters.' : 'No characters in this folder yet.'))
+      }
+      if (state.notice) root.appendChild(el('div', 'icm-hint icm-pad', state.notice))
+      return
+    }
+
+    const pageSize = Math.min(state.prefs.perPage, renderLimit())
+    const windowed = list.length > pageSize
+    const start = windowed ? state.page * pageSize : 0
+    const slice = list.slice(start, start + pageSize)
+    root.appendChild(state.prefs.view === 'list' ? listView(slice) : gridView(slice))
+    if (windowed) root.appendChild(pager(list.length, pageSize))
+  }
+
+  function newFolderRow(): HTMLElement {
+    const here = state.folder ?? ''
+    const row = el('div', 'icm-frow icm-fnewrow')
+    row.style.setProperty('--icm-fs', String(clampScale(state.prefs.folderScale)))
+    const open = button('', 'icm-fopen')
+    open.appendChild(icon(ICONS.plus, 14))
+    const label = here ? 'New folder inside this one' : 'New folder'
+    open.append(el('span', 'icm-fname icm-fnewlabel', label))
+    open.addEventListener('click', () => void newFolder())
+    row.appendChild(open)
+    return row
+  }
+
+  function folderRow(node: FolderNode): HTMLElement {
+    const style = styleOf(state.settings.styles, node.path)
+    const row = el('div', 'icm-frow')
+    row.style.paddingLeft = `${Math.max(0, node.depth - 1) * 10}px`
+    // The global folder height. Everything inside is sized in `em` against this,
+    // so a tall folder is a banner with big art rather than a small row in a
+    // big box.
+    const scale = clampScale(state.prefs.folderScale)
+    row.style.setProperty('--icm-fs', String(scale))
+
+    const open = button('', 'icm-fopen')
+    // An uploaded icon replaces the built-in folder glyph; otherwise the glyph,
+    // and the emoji picked in the dialog, are what you get.
+    if (style.iconImage) {
+      const mark = el('img', 'icm-ficon') as HTMLImageElement
+      mark.src = style.iconImage
+      mark.alt = ''
+      mark.loading = 'lazy'
+      mark.addEventListener('error', () => mark.replaceWith(icon(ICONS.folder, 14)))
+      open.appendChild(mark)
+    } else {
+      open.appendChild(icon(ICONS.folder, 14))
+    }
+    const name = el('span', 'icm-fname', node.name)
+    if (style.color) name.style.color = style.color
+    if (style.icon) name.prepend(document.createTextNode(`${style.icon} `))
+
+    // The banner sits behind the row. Focus and zoom are what make it useful:
+    // a full character shot can be pushed up to the face instead of showing a
+    // random slice of shoulder.
+    const face = style.image
+      ? imageFace(style)
+      : null
+    if (face) row.appendChild(face)
+
+    open.append(name, el('span', 'icm-count', String(node.total)))
+    open.addEventListener('click', () => {
+      state.folder = node.path
+      state.query = ''
+      state.page = 0
+      paint()
+    })
+    row.appendChild(open)
+
+    const actions = el('div', 'icm-facts')
+    const add = button('', 'icm-mini')
+    add.appendChild(icon(ICONS.palette, 13))
+    add.title = 'Icon and colour'
+    add.addEventListener('click', (event) => {
+      event.stopPropagation()
+      void editFolderStyle(node.path)
+    })
+    const rename = button('', 'icm-mini')
+    rename.appendChild(icon(ICONS.pencil, 13))
+    rename.title = 'Rename or move this branch'
+    rename.addEventListener('click', (event) => {
+      event.stopPropagation()
+      void renameFolder(node.path)
+    })
+    const del = button('', 'icm-mini icm-danger')
+    del.appendChild(icon(ICONS.trash, 13))
+    del.title = 'Delete this folder'
+    del.addEventListener('click', (event) => {
+      event.stopPropagation()
+      void deleteFolder(node.path)
+    })
+    actions.append(add, rename, del)
+    row.appendChild(actions)
+    row.addEventListener('contextmenu', (event) => {
+      event.preventDefault()
+      showFolderMenu(node.path, event.clientX, event.clientY)
+    })
+    return row
+  }
+
+  function gridView(characters: CharacterRecord[]): HTMLElement {
+    const grid = el('div', 'icm-grid')
+    grid.setAttribute('data-virtual-grid', '')
+    grid.style.gridTemplateColumns = gridTemplate(state.prefs)
+    grid.style.setProperty('--icm-card', `${state.prefs.cardSize}px`)
+    for (const character of characters) grid.appendChild(card(character))
+    return grid
+  }
+
+  function listView(characters: CharacterRecord[]): HTMLElement {
+    const list = el('div', 'icm-list')
+    for (const character of characters) {
+      const row = el('div', 'icm-lrow _row_ncm')
+      row.setAttribute('role', 'button')
+      row.dataset.icmId = character.id
+      if (state.selection.has(character.id)) row.classList.add('icm-sel')
+      if (state.prefs.showAvatars) {
+        const thumb = el('div', 'icm-lthumb _avatar_ncm')
+        if (character.avatar) {
+          const img = el('img') as HTMLImageElement
+          img.loading = 'lazy'
+          img.src = character.avatar
+          img.alt = ''
+          img.addEventListener('error', () => img.remove())
+          thumb.appendChild(img)
+        }
+        row.appendChild(thumb)
+      }
+      const body = el('div', 'icm-lbody _info_ncm')
+      body.appendChild(el('div', 'icm-lname _name_ncm', character.name))
+      const byline = el('div', 'ncm-creator _creator_ncm', character.creator || '')
+      const meta = el('div', 'icm-lmeta')
+      const info = state.chats.get(character.id)
+      if (character.folder) meta.appendChild(el('span', 'icm-pill', character.folder))
+      if (info?.count) meta.appendChild(el('span', 'icm-lsub', `${info.count} chat${info.count === 1 ? '' : 's'}`))
+      else if (state.prefs.showPath) meta.appendChild(el('span', 'icm-lsub', character.folder || 'no folder'))
+      if (meta.childElementCount) byline.appendChild(meta)
+      body.appendChild(byline)
+      row.appendChild(body)
+      row.addEventListener('click', (event) => {
+        if (state.batch || event.ctrlKey || event.metaKey || event.shiftKey) toggleSelect(character.id)
+        else void openChat(character)
+      })
+      row.appendChild(editButton(character))
+      row.appendChild(favStar(character, state.favourites.has(character.id)))
+      row.addEventListener('contextmenu', event => { event.preventDefault(); showCardMenu(character, event.clientX, event.clientY) })
+      list.appendChild(row)
+    }
+    return list
+  }
+
+  function card(character: CharacterRecord): HTMLElement {
+    // `icm-view-*`, never `icm-grid`/`icm-list`: those are the container classes
+    // and a card carrying one inherits its grid display and own scrollbox.
+    const node = el('div', `icm-card _card_ncm icm-view-${state.prefs.view}`)
+    node.setAttribute('role', 'button')
+    node.dataset.icmId = character.id
+    if (state.selection.has(character.id)) node.classList.add('icm-sel')
+    const info = state.chats.get(character.id)
+
+    const thumb = el('div', 'icm-thumb _imageWrap_ncm')
+    if (state.prefs.showAvatars && character.avatar) {
+      const img = el('img') as HTMLImageElement
+      img.loading = 'lazy'
+      img.src = character.avatar
+      img.alt = character.name
+      img.addEventListener('error', () => img.remove())
+      thumb.appendChild(img)
+    } else {
+      thumb.appendChild(el('span', 'icm-initial', character.name.slice(0, 1).toUpperCase()))
+    }
+
+    thumb.addEventListener('click', (event) => {
+      if (state.batch || event.ctrlKey || event.metaKey || event.shiftKey) toggleSelect(character.id)
+      else void openChat(character)
+    })
+    thumb.addEventListener('contextmenu', (event) => {
+      event.preventDefault()
+      showCardMenu(character, event.clientX, event.clientY)
+    })
+    node.appendChild(thumb)
+
+    // Hover controls: the actions people actually use, always in the same corner.
+    const tools = el('div', 'icm-ctools')
+    const pick = button('', 'icm-mini')
+    pick.appendChild(icon(ICONS.move, 13))
+    pick.title = 'Move to a folder'
+    pick.addEventListener('click', (event) => {
+      event.stopPropagation()
+      moveCharacters([character.id])
+    })
+    const select = button('', 'icm-mini')
+    select.appendChild(icon(ICONS.batch, 13))
+    select.title = 'Select'
+    select.addEventListener('click', (event) => {
+      event.stopPropagation()
+      if (!state.batch) state.batch = true
+      toggleSelect(character.id)
+    })
+    tools.append(editButton(character), select, pick)
+    thumb.appendChild(tools)
+    if (state.batch || state.selection.has(character.id)) node.appendChild(el('span', 'icm-tick', state.selection.has(character.id) ? '✓' : ''))
+    if (state.favourites.has(character.id)) node.appendChild(favStar(character, true))
+    else if (!state.batch) {
+      const star = favStar(character, false)
+      star.classList.add('icm-star-soft')
+      node.appendChild(star)
+    }
+
+    const cardInfo = el('div', 'ncm-card-info _info_ncm')
+    if (state.prefs.showNames) cardInfo.appendChild(el('div', 'icm-cname _name_ncm', character.name))
+    if (character.creator) cardInfo.appendChild(el('div', 'ncm-creator _creator_ncm', character.creator))
+    node.appendChild(cardInfo)
+    if (state.prefs.showTagsOnCard || state.prefs.showPath) {
+      const meta = el('div', 'icm-cmeta')
+      if (state.prefs.showPath && character.folder) meta.appendChild(el('span', 'icm-pill', character.folder))
+      else if (state.prefs.showTagsOnCard) for (const tag of character.tags.slice(0, 2)) meta.appendChild(el('span', 'icm-pill', tag))
+      if (info?.count && state.prefs.view === 'grid') meta.appendChild(el('span', 'icm-lsub', `${info.count}💬`))
+      node.appendChild(meta)
+    }
+    return node
+  }
+
+  async function editCharacter(character: CharacterRecord): Promise<void> {
+    try { await actions.openEditor(character.id) }
+    catch (error) { state.error = `Could not open the character editor: ${String((error as Error)?.message ?? error)}`; paint() }
+  }
+
+  function editButton(character: CharacterRecord): HTMLButtonElement {
+    const edit = button('', 'icm-mini ncm-edit _editBtn_ncm')
+    edit.title = 'Edit character'
+    edit.setAttribute('aria-label', `Edit ${character.name}`)
+    edit.appendChild(icon(ICONS.pencil, 13))
+    edit.addEventListener('click', event => { event.stopPropagation(); void editCharacter(character) })
+    return edit
+  }
+
+  function favStar(character: CharacterRecord, on: boolean): HTMLButtonElement {
+    const star = button('', `icm-star _favBtn_ncm${on ? ' on' : ''}`)
+    star.appendChild(icon(ICONS.star, 13))
+    star.title = on ? 'Remove from favourites' : 'Add to favourites'
+    star.addEventListener('click', async (event) => {
+      event.stopPropagation()
+      const next = !state.favourites.has(character.id)
+      if (next) state.favourites.add(character.id)
+      else state.favourites.delete(character.id)
+      paint()
+      try {
+        await setFavourite(character.id, next)
+      } catch (error) {
+        state.error = `Favourite not saved: ${String((error as Error)?.message ?? error)}`
+        paint()
+      }
+    })
+    return star
+  }
+
+  function pager(total: number, pageSize = state.prefs.perPage): HTMLElement {
+    const bar = el('div', 'icm-pager')
+    const pages = Math.max(1, Math.ceil(total / pageSize))
+    const prev = button('‹', 'icm-btn')
+    prev.disabled = state.page === 0
+    prev.addEventListener('click', () => {
+      state.page = Math.max(0, state.page - 1)
+      paint()
+    })
+    const next = button('›', 'icm-btn')
+    next.disabled = state.page >= pages - 1
+    next.addEventListener('click', () => {
+      state.page = Math.min(pages - 1, state.page + 1)
+      paint()
+    })
+    bar.append(prev, el('span', 'icm-hint', `${state.page + 1} / ${pages} · ${total} total`), next)
+    return bar
+  }
+
+  function paintBatchBar(): void {
+    if (!state.batch) return
+    const bar = el('div', 'icm-batchbar')
+    const count = state.selection.size
+    bar.appendChild(el('span', 'icm-batchcount', count ? `${count} selected` : 'Tap characters to select'))
+
+    const all = button('Select all', 'icm-btn')
+    all.addEventListener('click', () => {
+      for (const character of visible()) state.selection.add(character.id)
+      applySelectionToDom()
+    })
+    bar.appendChild(all)
+
+    const none = button('Clear', 'icm-btn')
+    none.dataset.icmClear = '1'
+    none.disabled = !count
+    none.addEventListener('click', () => {
+      state.selection.clear()
+      applySelectionToDom()
+    })
+    bar.appendChild(none)
+
+    const move = button('Move…', 'icm-btn icm-primary')
+    move.dataset.icmMove = '1'
+    move.disabled = !count
+    move.addEventListener('click', () => moveCharacters([...state.selection]))
+    bar.appendChild(move)
+
+    const done = button('Done', 'icm-btn')
+    done.addEventListener('click', () => {
+      state.batch = false
+      state.selection.clear()
+      paint()
+    })
+    bar.appendChild(done)
+    root.appendChild(bar)
+  }
+
+  /**
+   * Repaint while keeping the two scroll positions the panel owns.
+   *
+   * `paint()` rebuilds the DOM, and the scrollers are our own elements
+   * (`.icm-grid`, `.icm-list`, `.icm-folderlist`, `.icm-settings`), so every
+   * rebuild snapped them back to the top. That made picking cards one at a time
+   * painful: each tick jumped you to the start of the library.
+   */
+  const SCROLLERS = '.icm-grid, .icm-list, .icm-folderlist, .icm-settings'
+
+  function paintKeepingScroll(): void {
+    const before = new Map<Element, number>()
+    for (const node of root.querySelectorAll(SCROLLERS)) before.set(node, node.scrollTop)
+    paint()
+    // Restore on the next frame, not immediately: cards use
+    // `content-visibility: auto`, so right after the rebuild the scroller still
+    // reports a tiny scrollHeight and assigning scrollTop gets clamped to 0.
+    // One frame later the grid has its real height and the value sticks.
+    const restore = (): void => {
+      for (const node of root.querySelectorAll(SCROLLERS)) {
+        const was = before.get(node)
+        if (was) node.scrollTop = was
+      }
+    }
+    requestAnimationFrame(() => {
+      restore()
+      requestAnimationFrame(restore)
+    })
+  }
+
+  /**
+   * Show the current selection on the cards already in the DOM.
+   *
+   * Deliberately no repaint: a tick is a class and a counter, and rebuilding the
+   * grid for it threw the scroll position away every single click. The old
+   * restore-on-next-frame trick also failed whenever the tab was not visible,
+   * because browsers throttle animation frames.
+   */
+  function applySelectionToDom(): void {
+    for (const node of root.querySelectorAll<HTMLElement>('.icm-card, .icm-lrow')) {
+      const id = node.dataset.icmId
+      if (!id) continue
+      const on = state.selection.has(id)
+      node.classList.toggle('icm-sel', on)
+      const tick = node.querySelector('.icm-tick')
+      if (tick) tick.textContent = on ? 'V' : ''
+    }
+    const count = state.selection.size
+    const label = root.querySelector('.icm-batchcount')
+    if (label) label.textContent = count ? `${count} selected` : 'Tap characters to select'
+    const clear = root.querySelector<HTMLButtonElement>('[data-icm-clear]')
+    if (clear) clear.disabled = !count
+    const move = root.querySelector<HTMLButtonElement>('[data-icm-move]')
+    if (move) move.disabled = !count
+  }
+
+  function toggleSelect(id: string): void {
+    if (state.selection.has(id)) state.selection.delete(id)
+    else state.selection.add(id)
+    applySelectionToDom()
+  }
+
+  // ------------------------------------------------------------ the menus ----
+
+  /**
+   * An in-panel text prompt.
+   *
+   * `window.prompt` is not reliable inside the host page: it can be suppressed by
+   * the embedding shell and then simply returns `null`, so a "create folder" click
+   * appeared to do nothing at all with no error anywhere. A dialog we draw
+   * ourselves cannot be suppressed and is themed like the rest of the panel.
+   */
+  function askText(options: {
+    title: string
+    hint?: string
+    value?: string
+    placeholder?: string
+    confirm?: string
+    /** Offer a row of one-click values, e.g. suggested folder paths. */
+    suggestions?: string[]
+    /** An optional checkbox under the field, e.g. "also move the matching cards". */
+    checkbox?: string
+    checkboxOn?: boolean
+  }): Promise<{ value: string; checked: boolean } | null> {
+    return new Promise((resolve) => {
+      const back = el('div', 'icm-modalback')
+      const box = el('div', 'icm-modal icm-modal-sm')
+      box.appendChild(el('div', 'icm-mtitle', options.title))
+      if (options.hint) box.appendChild(el('div', 'icm-hint', options.hint))
+
+      const input = el('input', 'icm-search') as HTMLInputElement
+      input.value = options.value ?? ''
+      input.placeholder = options.placeholder ?? ''
+      box.appendChild(input)
+
+      let tick: HTMLInputElement | null = null
+      if (options.checkbox) {
+        const label = el('label', 'icm-mcheck')
+        tick = el('input') as HTMLInputElement
+        tick.type = 'checkbox'
+        tick.checked = options.checkboxOn ?? true
+        label.append(tick, el('span', undefined, options.checkbox))
+        box.appendChild(label)
+      }
+
+      if (options.suggestions?.length) {
+        const row = el('div', 'icm-suggest')
+        for (const suggestion of options.suggestions.slice(0, 12)) {
+          const leaf = suggestion.split('/').filter(Boolean).pop() ?? suggestion
+          const chip = button(leaf, 'icm-chip')
+          chip.title = suggestion
+          chip.addEventListener('click', () => {
+            input.value = suggestion
+            input.focus()
+          })
+          row.appendChild(chip)
+        }
+        box.appendChild(row)
+      }
+
+      const foot = el('div', 'icm-mfoot')
+      const ok = button(options.confirm ?? 'Create', 'icm-btn icm-primary')
+      const done = (value: string | null): void => {
+        back.remove()
+        resolve(value === null ? null : { value, checked: tick ? tick.checked : false })
+      }
+      ok.addEventListener('click', () => done(input.value))
+      foot.appendChild(ok)
+      const cancel = button('Cancel', 'icm-btn')
+      cancel.addEventListener('click', () => done(null))
+      foot.appendChild(cancel)
+      box.appendChild(foot)
+
+      input.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') {
+          event.preventDefault()
+          done(input.value)
+        }
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          event.stopPropagation()
+          done(null)
+        }
+      })
+
+      back.appendChild(box)
+      back.addEventListener('click', (event) => {
+        if (event.target === back) done(null)
+      })
+      document.body.appendChild(back)
+      input.focus()
+      input.select()
+    })
+  }
+
+  /** An in-panel confirmation; resolves false on cancel, Escape or backdrop click. */
+  function askConfirm(message: string, confirmLabel = 'Delete', danger = true): Promise<boolean> {
+    return new Promise((resolve) => {
+      const back = el('div', 'icm-modalback')
+      const box = el('div', 'icm-modal icm-modal-sm')
+      // `white-space: pre-line` so a message with blank lines keeps its layout.
+      const text = el('div', 'icm-mtext', message)
+      box.appendChild(text)
+      const foot = el('div', 'icm-mfoot')
+      const ok = button(confirmLabel, `icm-btn ${danger ? 'icm-danger-solid' : 'icm-primary'}`)
+      const done = (value: boolean): void => {
+        back.remove()
+        resolve(value)
+      }
+      ok.addEventListener('click', () => done(true))
+      foot.appendChild(ok)
+      const cancel = button('Cancel', 'icm-btn')
+      cancel.addEventListener('click', () => done(false))
+      foot.appendChild(cancel)
+      box.appendChild(foot)
+      back.appendChild(box)
+      back.addEventListener('click', (event) => {
+        if (event.target === back) done(false)
+      })
+      const onKey = (event: KeyboardEvent): void => {
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          event.stopPropagation()
+          document.removeEventListener('keydown', onKey, true)
+          done(false)
+        }
+      }
+      document.addEventListener('keydown', onKey, true)
+      document.body.appendChild(back)
+      ok.focus()
+    })
+  }
+
+  function closeMenus(): void {
+    for (const node of document.querySelectorAll('.icm-menu')) node.remove()
+  }
+
+  function menu(items: Array<{ label: string; icon?: string; run: () => void; danger?: boolean }>, x: number, y: number): void {
+    closeMenus()
+    const box = el('div', 'icm-menu')
+    for (const item of items) {
+      const row = button('', `icm-menuitem${item.danger ? ' icm-danger' : ''}`)
+      if (item.icon) row.appendChild(icon(item.icon, 13))
+      row.appendChild(el('span', undefined, item.label))
+      row.addEventListener('click', () => {
+        box.remove()
+        item.run()
+      })
+      box.appendChild(row)
+    }
+    document.body.appendChild(box)
+    const rect = box.getBoundingClientRect()
+    box.style.left = `${Math.min(x, window.innerWidth - rect.width - 8)}px`
+    box.style.top = `${Math.min(y, window.innerHeight - rect.height - 8)}px`
+    const dismiss = (event: MouseEvent): void => {
+      if (!box.contains(event.target as Node)) {
+        box.remove()
+        document.removeEventListener('mousedown', dismiss, true)
+      }
+    }
+    setTimeout(() => document.addEventListener('mousedown', dismiss, true), 0)
+  }
+
+  function showCardMenu(character: CharacterRecord, x: number, y: number): void {
+    menu([
+      { label: 'Edit character', icon: ICONS.pencil, run: () => void editCharacter(character) },
+      { label: 'Open chat', icon: ICONS.chat, run: () => void openChat(character) },
+      { label: 'Move to folder…', icon: ICONS.move, run: () => moveCharacters([character.id]) },
+      {
+        label: state.favourites.has(character.id) ? 'Remove from favourites' : 'Add to favourites',
+        icon: ICONS.star,
+        run: () => {
+          const next = !state.favourites.has(character.id)
+          if (next) state.favourites.add(character.id)
+          else state.favourites.delete(character.id)
+          paint()
+          void setFavourite(character.id, next)
+        },
+      },
+      {
+        label: state.selection.has(character.id) ? 'Deselect' : 'Select',
+        icon: ICONS.batch,
+        run: () => {
+          if (!state.batch) state.batch = true
+          toggleSelect(character.id)
+        },
+      },
+    ], x, y)
+  }
+
+  function showFolderMenu(path: string, x: number, y: number): void {
+    menu([
+      { label: 'Open', icon: ICONS.folder, run: () => { state.folder = path; paint() } },
+      {
+        label: 'Select characters in here',
+        icon: ICONS.batch,
+        run: () => {
+          state.batch = true
+          state.folder = path
+          for (const character of state.cards) {
+            if (pathKey(character.folder) === pathKey(path) || isInside(character.folder, path)) {
+              state.selection.add(character.id)
+            }
+          }
+          paint()
+        },
+      },
+      { label: 'Icon and colour…', icon: ICONS.palette, run: () => void editFolderStyle(path) },
+      { label: 'Rename or move…', icon: ICONS.pencil, run: () => void renameFolder(path) },
+      { label: 'Delete folder', icon: ICONS.trash, danger: true, run: () => void deleteFolder(path) },
+    ], x, y)
+  }
+
+  // --------------------------------------------------------- the settings ----
+
+  function paintSettings(): void {
+    const head = el('div', 'icm-settingshead')
+    const back = button('', 'icm-iconbtn')
+    back.appendChild(icon(ICONS.chevron, 14))
+    back.style.transform = 'rotate(180deg)'
+    back.title = 'Back'
+    back.addEventListener('click', () => {
+      state.showSettings = false
+      paint()
+    })
+    head.append(back, el('b', undefined, 'Panel settings'))
+    root.appendChild(head)
+
+    const body = el('div', 'icm-settings')
+    const group = (title: string, ...rows: HTMLElement[]): void => {
+      const box = el('div', 'icm-setgroup')
+      box.appendChild(el('div', 'icm-setlabel', title))
+      for (const row of rows) box.appendChild(row)
+      body.appendChild(box)
+    }
+
+    const toggle = (label: string, hint: string, checked: boolean, commit: (value: boolean) => void): HTMLElement => {
+      const row = el('label', 'icm-setrow')
+      const text = el('div', 'icm-settext')
+      text.append(el('span', undefined, label), el('span', 'icm-hint', hint))
+      row.appendChild(text)
+      const box = el('input') as HTMLInputElement
+      box.type = 'checkbox'
+      box.checked = checked
+      box.addEventListener('change', () => commit(box.checked))
+      row.appendChild(box)
+      return row
+    }
+
+    const choice = <T extends string>(label: string, hint: string, value: T, options: Array<[T, string]>, commit: (value: T) => void): HTMLElement => {
+      const row = el('label', 'icm-setrow')
+      const text = el('div', 'icm-settext')
+      text.append(el('span', undefined, label), el('span', 'icm-hint', hint))
+      row.appendChild(text)
+      const select = el('select', 'icm-select') as HTMLSelectElement
+      for (const [optionValue, optionLabel] of options) {
+        const option = el('option') as HTMLOptionElement
+        option.value = optionValue
+        option.textContent = optionLabel
+        select.appendChild(option)
+      }
+      select.value = value
+      select.addEventListener('change', () => commit(select.value as T))
+      row.appendChild(select)
+      return row
+    }
+
+    group(
+      'Layout',
+      choice('View', 'Grid, small tiles or a list', state.prefs.view, [
+        ['grid', 'Grid'],
+        ['compact', 'Small tiles'],
+        ['list', 'List'],
+      ], (value) => {
+        state.prefs = { ...state.prefs, view: value }
+        savePrefs({ view: value })
+        paint()
+      }),
+      choice('Columns', 'Fixed count, or Auto to fill the width', String(state.prefs.columns) as never, [
+        ['0', 'Auto (fill)'],
+        ['2', '2'],
+        ['3', '3'],
+        ['4', '4'],
+        ['5', '5'],
+        ['6', '6'],
+      ], (value) => {
+        state.prefs = { ...state.prefs, columns: Number(value) }
+        savePrefs({ columns: state.prefs.columns })
+        paint()
+      }),
+      choice('Per page', 'Characters per page', String(state.prefs.perPage) as never, [
+        ['50', '50'],
+        ['100', '100'],
+        ['200', '200'],
+        ['500', '500'],
+      ], (value) => {
+        state.prefs = { ...state.prefs, perPage: Number(value) }
+        savePrefs({ perPage: state.prefs.perPage })
+        paint()
+      }),
+      (() => {
+        const row = el('div', 'icm-setrow')
+        const text = el('div', 'icm-settext')
+        text.append(el('span', undefined, 'Card size'), el('span', 'icm-hint', `${state.prefs.cardSize}px — also on the toolbar`))
+        row.appendChild(text)
+        const slider = el('input', 'icm-slider') as HTMLInputElement
+        slider.type = 'range'
+        slider.min = String(CARD_SIZE_MIN)
+        slider.max = String(CARD_SIZE_MAX)
+        slider.step = '4'
+        slider.value = String(state.prefs.cardSize)
+        slider.addEventListener('input', () => {
+          state.prefs = { ...state.prefs, cardSize: Number(slider.value) }
+          savePrefs({ cardSize: state.prefs.cardSize })
+        })
+        row.appendChild(slider)
+        return row
+      })(),
+      (() => {
+        const row = el('div', 'icm-setrow')
+        const text = el('div', 'icm-settext')
+        const label = el('span', undefined, 'Folder height')
+        const hint = el('span', 'icm-hint', `${Math.round(clampScale(state.prefs.folderScale) * 100)}%`)
+        text.append(label, hint)
+        row.appendChild(text)
+        const slider = el('input', 'icm-slider') as HTMLInputElement
+        slider.type = 'range'
+        slider.min = String(Math.round(FOLDER_SCALE_MIN * 100))
+        slider.max = String(Math.round(FOLDER_SCALE_MAX * 100))
+        slider.step = '5'
+        slider.value = String(Math.round(clampScale(state.prefs.folderScale) * 100))
+        slider.addEventListener('input', () => {
+          const next = clampScale(Number(slider.value) / 100)
+          hint.textContent = `${Math.round(next * 100)}%`
+          state.prefs = { ...state.prefs, folderScale: next }
+          // Live, so a tall banner can be judged while dragging rather than
+          // after letting go. Only the rows change, never the grid.
+          for (const node of root.querySelectorAll<HTMLElement>('.icm-frow')) {
+            node.style.setProperty('--icm-fs', String(next))
+          }
+        })
+        slider.addEventListener('change', () => savePrefs({ folderScale: state.prefs.folderScale }))
+        row.appendChild(slider)
+        return row
+      })(),
+    )
+
+    group(
+      'What a card shows',
+      toggle('Names', 'The character name under the image', state.prefs.showNames, (value) => {
+        state.prefs = { ...state.prefs, showNames: value }
+        savePrefs({ showNames: value })
+        paint()
+      }),
+      toggle('Tags', 'The first two tags, as chips', state.prefs.showTagsOnCard, (value) => {
+        state.prefs = { ...state.prefs, showTagsOnCard: value }
+        savePrefs({ showTagsOnCard: value })
+        paint()
+      }),
+      toggle('Folder path', 'The folder instead of the tags', state.prefs.showPath, (value) => {
+        state.prefs = { ...state.prefs, showPath: value }
+        savePrefs({ showPath: value })
+        paint()
+      }),
+      toggle('Avatars', 'Off shows the initial letter instead', state.prefs.showAvatars, (value) => {
+        state.prefs = { ...state.prefs, showAvatars: value }
+        savePrefs({ showAvatars: value })
+        paint()
+      }),
+    )
+
+    group(
+      'Behaviour',
+      toggle(
+        'Freeze while resizing the sidebar',
+        'Applies the new width when you release the drag instead of live — smoother with a large library',
+        state.prefs.freezeWhileResizing,
+        (value) => {
+          state.prefs = { ...state.prefs, freezeWhileResizing: value }
+          savePrefs({ freezeWhileResizing: value })
+          paint()
+        },
+      ),
+      choice('Default sort', 'The order the panel opens in', state.prefs.sort, [
+        ['name', 'Name'],
+        ['recent', 'Last updated'],
+        ['folder', 'Folder'],
+        ['most_chats', 'Most chats'],
+      ], (value) => {
+        state.prefs = { ...state.prefs, sort: value }
+        savePrefs({ sort: value })
+        paint()
+      }),
+      choice('Direction', 'Ascending or descending', state.prefs.direction, [
+        ['asc', 'Ascending'],
+        ['desc', 'Descending'],
+      ], (value) => {
+        state.prefs = { ...state.prefs, direction: value === 'desc' ? 'desc' : 'asc' }
+        savePrefs({ direction: state.prefs.direction })
+        paint()
+      }),
+    )
+
+    const about = el('div', 'icm-setgroup')
+    about.appendChild(el('div', 'icm-setlabel', 'About'))
+    about.appendChild(
+      el('div', 'icm-hint', 'Nested folders are folder names containing "/". Nothing in the host is modified: remove this extension and Lumiverse is unchanged.'),
+    )
+    const reset = button('Reset panel settings', 'icm-btn icm-danger')
+    reset.addEventListener('click', async () => {
+      if (!(await askConfirm('Reset the panel layout to its defaults?', 'Reset'))) return
+      state.prefs = { ...DEFAULT_PREFS }
+      savePrefs(state.prefs)
+      paint()
+    })
+    about.appendChild(reset)
+    body.appendChild(about)
+
+    root.appendChild(body)
+  }
+
+  // ------------------------------------------------------------- actions ----
+
+  function openFolder(path: string): void {
+    state.folder = path
+    state.query = ''
+    state.page = 0
+    paint()
+  }
+
+  async function openChat(character: CharacterRecord): Promise<void> {
+    state.busy = `Opening ${character.name}…`
+    paint()
+    const result = await openCharacterChat(character.id)
+    state.busy = ''
+    if (!result.ok) {
+      state.error = `Could not open ${character.name}: ${result.reason}. Opening it from the native browser still works.`
+      paint()
+    }
+  }
+
+  /**
+   * Folder name suggestions for the prompt.
+   *
+   * What the cards in this folder are actually grouped by: their tags
+   * ("Stella", "Bloom", "Musa", …) and the child folders that already exist.
+   * That makes "one folder per character" two clicks and a typing-free enter.
+   */
+  function folderSuggestions(here: string): string[] {
+    const out: string[] = []
+    const base = here ? `${here}/` : ''
+    const seen = new Set<string>()
+    const childFolders = new Set<string>()
+    for (const path of state.folders) {
+      if (!here) continue
+      if (!isInside(here, path)) continue
+      const rest = path.slice(here.length + 1)
+      if (rest && !rest.includes('/')) childFolders.add(rest.toLowerCase())
+    }
+    const push = (name: string | undefined): void => {
+      const clean = String(name ?? '').trim().replace(/[\\/]+/g, '-')
+      if (!clean) return
+      // Creators and tags are free text: some cards carry a whole prompt blob in
+      // one of them, which made the suggestion row useless. Only name-like ones.
+      if (!NAME_LIKE.test(clean)) return
+      if (childFolders.has(clean.toLowerCase())) return
+      if (seen.has(clean.toLowerCase())) return
+      seen.add(clean.toLowerCase())
+      out.push(`${base}${clean}`)
+    }
+    // Tags first: in a hand-made library they are the per-character grouping.
+    const pool = visible()
+    for (const character of pool) {
+      const folder = String(character.folder ?? '')
+      if (here && pathKey(folder) !== pathKey(here)) continue
+      if (!here && folder) continue
+      for (const tag of character.tags.slice(0, 3)) push(tag)
+      if (out.length >= 10) break
+    }
+    // Then creators, for libraries that use them that way.
+    if (out.length < 10) {
+      for (const character of pool) {
+        if (out.length >= 10) break
+        const folder = String(character.folder ?? '')
+        if (here && pathKey(folder) !== pathKey(here)) continue
+        if (!here && folder) continue
+        push(character.creator)
+      }
+    }
+    return out.filter((path) => !!normalizePath(path))
+  }
+
+  async function newFolder(): Promise<void> {
+    const here = state.folder ?? ''
+    const answer = await askText({
+      title: here ? `New folder inside “${here}”` : 'New folder',
+      hint: 'Pick a suggested name, or type your own — a / nests it (Stella/Chibi).',
+      value: here ? `${here}/` : '',
+      placeholder: 'Folder name',
+      confirm: 'Create',
+      suggestions: folderSuggestions(here),
+      checkbox: 'Also move the matching cards into it',
+      checkboxOn: true,
+    })
+    if (answer === null) return
+    const path = normalizePath(String(answer.value).trim())
+    if (!path) return
+    try {
+      // Already there? Open it instead of creating a duplicate entry.
+      const known = state.folders.some((entry) => pathKey(entry) === pathKey(path))
+        || state.settings.emptyFolders.some((entry) => pathKey(entry) === pathKey(path))
+        || state.characters.some((character) => pathKey(character.folder) === pathKey(path))
+      if (known) {
+        state.notice = `“${path}” already exists — opened it.`
+        openFolder(path)
+        return
+      }
+      // The folder lives in this panel's settings only (see createFolder).
+      if (!state.settings.emptyFolders.some((entry) => pathKey(entry) === pathKey(path))) {
+        state.settings.emptyFolders = [...state.settings.emptyFolders, path]
+        saveSettings({ emptyFolders: state.settings.emptyFolders })
+      }
+      const moved = answer.checked ? await fileMatching(here, path) : 0
+      state.notice = moved
+        ? `Created ${path} and moved ${moved} card(s) in.`
+        : `Created ${path}`
+      openFolder(path)
+    } catch (error) {
+      state.error = `Could not create the folder: ${String((error as Error)?.message ?? error)}`
+      paint()
+    }
+  }
+
+  /**
+   * Move the cards that belong to a folder name into it.
+   *
+   * The fast path the user asked for: standing in `Cartoon/winxClub`, clicking the
+   * "Stella" suggestion and pressing Create should leave Stella's cards in
+   * `Cartoon/winxClub/Stella`, not just make an empty folder.
+   *
+   * A card belongs to the name when its leaf name, one of its tags, or its creator
+   * equals `Stella` (case-insensitive). Only cards directly in `parent` are
+   * considered, so this never steals from a sibling folder.
+   */
+  async function fileMatching(parent: string, target: string): Promise<number> {
+    const leaf = (target.split('/').filter(Boolean).pop() ?? '').toLowerCase()
+    if (!leaf) return 0
+    // The parent has to be a real folder first, or on first run everything loose
+    // in the library would be pulled into the brand new folder.
+    if (!parent) return 0
+    const parentIsReal = state.folders.some((entry) => pathKey(entry) === pathKey(parent))
+      || state.cards.some((character) => pathKey(character.folder) === pathKey(parent))
+    if (!parentIsReal) return 0
+    const isBrowsing = !state.query.trim() && state.folder !== null && pathKey(state.folder) === pathKey(parent)
+    const pool = isBrowsing
+      ? state.cards.filter((character) => pathKey(character.folder) === pathKey(parent))
+      : []
+    const picked = pool.filter((character) => (
+      character.name.trim().toLowerCase() === leaf
+      || String(character.creator ?? '').trim().toLowerCase() === leaf
+      || character.tags.some((tag) => tag.trim().toLowerCase() === leaf)
+    ))
+    if (!picked.length) return 0
+    // Goes through runMove, so the new sub-folder stays ours and the host keeps
+    // its flat folder.
+    await runMove(picked.map((character) => ({ id: character.id, to: target })), '')
+    return picked.length
+  }
+
+  async function editFolderStyle(path: string): Promise<void> {
+    const current = styleOf(state.settings.styles, path)
+    const pick = await pickIconAndColour(path, current)
+    if (!pick) return
+    state.settings.styles = setStyle(state.settings.styles, path, pick)
+    saveSettings({ styles: state.settings.styles })
+    paintKeepingScroll()
+  }
+
+  /**
+   * A folder's banner, drawn behind its row.
+   *
+   * `object-position` plus `transform: scale()` is the Discord profile-picture
+   * idea: the focus point says which part of the art to keep, the zoom says how
+   * tight. Both stay in the style data so the row looks the same every reload.
+   */
+  function imageFace(style: FolderStyle): HTMLElement {
+    const face = el('div', 'icm-fface')
+    const img = el('img') as HTMLImageElement
+    img.src = style.image ?? ''
+    img.alt = ''
+    img.loading = 'lazy'
+    img.addEventListener('error', () => face.remove())
+    const x = Math.round((style.focusX ?? 0.5) * 100)
+    const y = Math.round((style.focusY ?? 0.5) * 100)
+    img.style.objectPosition = `${x}% ${y}%`
+    // Scaling from the focus point keeps the chosen area centred while zooming.
+    img.style.transformOrigin = `${x}% ${y}%`
+    img.style.transform = `scale(${Math.max(1, style.zoom ?? 1)})`
+    face.style.opacity = String(Math.min(1, Math.max(0.05, style.opacity ?? DEFAULT_FACE_OPACITY)))
+    face.appendChild(img)
+    return face
+  }
+
+  /** A folder's look: a banner (with focus and zoom), an icon, and a colour. */
+  function pickIconAndColour(path: string, current: FolderStyle): Promise<FolderStyle | null> {
+    const leaf = path.split('/').filter(Boolean).pop() ?? path
+    return new Promise((resolve) => {
+      const back = el('div', 'icm-modalback')
+      const box = el('div', 'icm-modal')
+      box.appendChild(el('div', 'icm-mtitle', `Folder look · ${leaf}`))
+
+      let chosenIcon = current.icon ?? ''
+      let chosenColour = current.color ?? ''
+      let chosenImage = current.image ?? ''
+      let chosenOpacity = current.opacity ?? DEFAULT_FACE_OPACITY
+      let chosenIconImage = current.iconImage ?? ''
+      let focusX = current.focusX ?? 0.5
+      let focusY = current.focusY ?? 0.5
+      let zoom = current.zoom ?? FACE_ZOOM_MIN
+
+      /**
+       * The reframe area.
+       *
+       * A tall box showing the banner exactly as the row would show it, so the
+       * focus point and zoom can be judged on something big enough to see. Drag
+       * anywhere in it to move the focus, which is the whole point: pushing a
+       * character shot up until the face is in the row.
+       */
+      const frame = el('div', 'icm-crop')
+      const cropImg = el('img', 'icm-cropimg') as HTMLImageElement
+      cropImg.alt = ''
+      cropImg.draggable = false
+      const crossX = el('div', 'icm-cropline icm-cropline-x')
+      const crossY = el('div', 'icm-cropline icm-cropline-y')
+      const hint = el('div', 'icm-crophint', 'Drag to move the focus')
+      frame.append(cropImg, crossX, crossY, hint)
+      box.appendChild(frame)
+
+      // A live row, exactly what the sidebar will paint.
+      const preview = el('div', 'icm-fpreview')
+      const face = el('div', 'icm-fface')
+      const faceImg = el('img') as HTMLImageElement
+      faceImg.alt = ''
+      face.appendChild(faceImg)
+      const inner = el('div', 'icm-fpreviewrow')
+      const glyph = el('span', 'icm-fpreviewicon', chosenIcon || '📁')
+      const iconMark = el('img', 'icm-ficon') as HTMLImageElement
+      iconMark.alt = ''
+      inner.append(glyph, el('span', 'icm-fpreviewname', leaf), el('span', 'icm-count', '12'))
+      preview.append(face, inner)
+      box.appendChild(preview)
+
+      const paintCrop = (): void => {
+        const has = Boolean(chosenImage)
+        frame.style.display = has ? '' : 'none'
+        if (!has) return
+        const x = Math.round(focusX * 100)
+        const y = Math.round(focusY * 100)
+        cropImg.src = chosenImage
+        cropImg.style.objectPosition = `${x}% ${y}%`
+        cropImg.style.transformOrigin = `${x}% ${y}%`
+        cropImg.style.transform = `scale(${zoom})`
+        crossX.style.top = `${y}%`
+        crossY.style.left = `${x}%`
+      }
+
+      const paintPreview = (): void => {
+        if (chosenImage) {
+          faceImg.src = chosenImage
+          face.style.display = ''
+          face.style.opacity = String(chosenOpacity)
+          const x = Math.round(focusX * 100)
+          const y = Math.round(focusY * 100)
+          faceImg.style.objectPosition = `${x}% ${y}%`
+          faceImg.style.transformOrigin = `${x}% ${y}%`
+          faceImg.style.transform = `scale(${zoom})`
+        } else {
+          face.style.display = 'none'
+          faceImg.removeAttribute('src')
+        }
+        if (chosenIconImage) {
+          iconMark.src = chosenIconImage
+          iconMark.style.display = ''
+          glyph.style.display = 'none'
+        } else {
+          iconMark.style.display = 'none'
+          glyph.style.display = ''
+          glyph.textContent = chosenIcon || '📁'
+        }
+      }
+      paintCrop()
+      paintPreview()
+      preview.style.color = chosenColour
+
+      // ---- dragging the focus ----
+      const moveFocus = (clientX: number, clientY: number): void => {
+        const rect = frame.getBoundingClientRect()
+        if (!rect.width || !rect.height) return
+        focusX = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width))
+        focusY = Math.min(1, Math.max(0, (clientY - rect.top) / rect.height))
+        paintCrop()
+        paintPreview()
+      }
+      frame.addEventListener('pointerdown', (event) => {
+        if (!chosenImage) return
+        event.preventDefault()
+        frame.setPointerCapture(event.pointerId)
+        frame.classList.add('icm-cropdrag')
+        moveFocus(event.clientX, event.clientY)
+      })
+      frame.addEventListener('pointermove', (event) => {
+        if (!frame.classList.contains('icm-cropdrag')) return
+        moveFocus(event.clientX, event.clientY)
+      })
+      const stopDrag = (): void => frame.classList.remove('icm-cropdrag')
+      frame.addEventListener('pointerup', stopDrag)
+      frame.addEventListener('pointercancel', stopDrag)
+
+      // ---- the banner ----
+      box.appendChild(el('div', 'icm-mlabel', 'Folder banner'))
+      const logoRow = el('div', 'icm-logorow')
+      const pick = button('Upload an image', 'icm-btn')
+      const file = el('input') as HTMLInputElement
+      file.type = 'file'
+      file.accept = 'image/*'
+      file.style.display = 'none'
+      pick.addEventListener('click', () => file.click())
+      file.addEventListener('change', () => {
+        const chosen = file.files?.[0]
+        if (!chosen) return
+        pick.textContent = 'Reading…'
+        void shrinkImage(chosen, 900)
+          .then((dataUrl) => {
+            chosenImage = dataUrl
+            drop.disabled = false
+            strength.disabled = false
+            zoomInput.disabled = false
+            paintCrop()
+            paintPreview()
+            pick.textContent = 'Change image'
+          })
+          .catch(() => {
+            pick.textContent = 'Upload an image'
+          })
+      })
+      const drop = button('Remove image', 'icm-btn')
+      drop.disabled = !chosenImage
+      drop.addEventListener('click', () => {
+        chosenImage = ''
+        file.value = ''
+        drop.disabled = true
+        strength.disabled = true
+        zoomInput.disabled = true
+        pick.textContent = 'Upload an image'
+        paintCrop()
+        paintPreview()
+      })
+      logoRow.append(pick, drop, file)
+      box.appendChild(logoRow)
+
+      const strengthLabel = el('span', 'icm-hint', `Logo strength · ${Math.round(chosenOpacity * 100)}%`)
+      const strength = el('input') as HTMLInputElement
+      strength.type = 'range'
+      strength.min = String(Math.round(FACE_OPACITY_MIN * 100))
+      strength.max = String(Math.round(FACE_OPACITY_MAX * 100))
+      strength.step = '1'
+      strength.value = String(Math.round(chosenOpacity * 100))
+      strength.disabled = !chosenImage
+      strength.addEventListener('input', () => {
+        chosenOpacity = Number(strength.value) / 100
+        strengthLabel.textContent = `Logo strength · ${strength.value}%`
+        face.style.opacity = String(chosenOpacity)
+      })
+      const strengthRow = el('div', 'icm-sliderrow')
+      strengthRow.append(strengthLabel)
+      box.appendChild(strengthRow)
+      box.appendChild(strength)
+
+      const zoomLabel = el('span', 'icm-hint', `Zoom · ${zoom.toFixed(1)}×`)
+      const zoomInput = el('input') as HTMLInputElement
+      zoomInput.type = 'range'
+      zoomInput.min = String(FACE_ZOOM_MIN)
+      zoomInput.max = String(FACE_ZOOM_MAX)
+      zoomInput.step = '0.1'
+      zoomInput.value = String(zoom)
+      zoomInput.disabled = !chosenImage
+      zoomInput.addEventListener('input', () => {
+        zoom = Number(zoomInput.value)
+        zoomLabel.textContent = `Zoom · ${zoom.toFixed(1)}×`
+        paintCrop()
+        paintPreview()
+      })
+      const zoomRow = el('div', 'icm-sliderrow')
+      zoomRow.append(zoomLabel)
+      box.appendChild(zoomRow)
+      box.appendChild(zoomInput)
+
+      // ---- the icon ----
+      box.appendChild(el('div', 'icm-mlabel', 'Icon image'))
+      const iconRow = el('div', 'icm-logorow')
+      const pickIcon = button('Upload an icon', 'icm-btn')
+      const iconFile = el('input') as HTMLInputElement
+      iconFile.type = 'file'
+      iconFile.accept = 'image/*'
+      iconFile.style.display = 'none'
+      pickIcon.addEventListener('click', () => iconFile.click())
+      iconFile.addEventListener('change', () => {
+        const chosen = iconFile.files?.[0]
+        if (!chosen) return
+        pickIcon.textContent = 'Reading…'
+        // Square-ish and small: this sits inline with the folder name, so it is
+        // a badge, not a banner.
+        void shrinkImage(chosen, 128)
+          .then((dataUrl) => {
+            chosenIconImage = dataUrl
+            dropIcon.disabled = false
+            paintPreview()
+            pickIcon.textContent = 'Change icon'
+          })
+          .catch(() => {
+            pickIcon.textContent = 'Upload an icon'
+          })
+      })
+      const dropIcon = button('Remove icon', 'icm-btn')
+      dropIcon.disabled = !chosenIconImage
+      dropIcon.addEventListener('click', () => {
+        chosenIconImage = ''
+        iconFile.value = ''
+        dropIcon.disabled = true
+        pickIcon.textContent = 'Upload an icon'
+        paintPreview()
+      })
+      iconRow.append(pickIcon, dropIcon, iconFile)
+      box.appendChild(iconRow)
+
+      // ---- the glyph ----
+      box.appendChild(el('div', 'icm-mlabel', 'Or pick an icon'))
+      const grid = el('div', 'icm-glyphgrid')
+      const choices = ['📁', '📂', '🎬', '🎮', '📺', '🎨', '📚', '👤', '💬', '⭐', '❤️', '🔥', '🌙', '🧚', '🗡️', '🏰', '🌸', '🎧', '🧪', '🌍', '💀', '✨']
+      for (const glyphText of choices) {
+        const node = button(glyphText, `icm-glyph${chosenIcon === glyphText ? ' on' : ''}`)
+        node.addEventListener('click', () => {
+          chosenIcon = chosenIcon === glyphText ? '' : glyphText
+          // Choosing a glyph is a statement that the glyph is the icon.
+          chosenIconImage = ''
+          dropIcon.disabled = true
+          pickIcon.textContent = 'Upload an icon'
+          glyph.textContent = chosenIcon || '📁'
+          for (const sibling of grid.children) sibling.classList.remove('on')
+          if (chosenIcon) node.classList.add('on')
+          paintPreview()
+        })
+        grid.appendChild(node)
+      }
+      box.appendChild(grid)
+
+      // ---- the colour ----
+      box.appendChild(el('div', 'icm-mlabel', 'Colour'))
+      const colourRow = el('div', 'icm-colorrow')
+      const colours = ['', '#e5484d', '#f76b15', '#ffb224', '#46a758', '#12a594', '#0091ff', '#8e4ec6', '#e93d82', '#8d8d8d']
+      for (const colour of colours) {
+        const swatch = button('', 'icm-swatch')
+        swatch.style.background = colour || 'transparent'
+        swatch.title = colour || 'No colour'
+        if (colour === chosenColour) swatch.classList.add('on')
+        swatch.addEventListener('click', () => {
+          chosenColour = colour
+          for (const sibling of colourRow.children) sibling.classList.remove('on')
+          swatch.classList.add('on')
+          preview.style.color = colour
+        })
+        colourRow.appendChild(swatch)
+      }
+      box.appendChild(colourRow)
+
+      const manual = el('input', 'icm-search') as HTMLInputElement
+      manual.placeholder = 'Or type an emoji'
+      manual.dataset.icmFocus = 'style-icon'
+      manual.value = chosenIcon
+      manual.addEventListener('input', () => {
+        chosenIcon = manual.value.trim().slice(0, 8)
+        chosenIconImage = ''
+        dropIcon.disabled = true
+        paintPreview()
+      })
+      box.appendChild(manual)
+
+      const foot = el('div', 'icm-mfoot')
+      const save = button('Save', 'icm-btn icm-primary')
+      save.addEventListener('click', () => {
+        back.remove()
+        resolve({
+          icon: chosenIcon,
+          color: chosenColour,
+          ...(chosenImage ? { image: chosenImage, opacity: chosenOpacity, focusX, focusY, zoom } : {}),
+          ...(chosenIconImage ? { iconImage: chosenIconImage } : {}),
+        })
+      })
+      foot.appendChild(save)
+      const clear = button('Clear', 'icm-btn')
+      clear.addEventListener('click', () => {
+        back.remove()
+        resolve({ icon: '', color: '' })
+      })
+      foot.appendChild(clear)
+      const cancel = button('Cancel', 'icm-btn')
+      cancel.addEventListener('click', () => {
+        back.remove()
+        resolve(null)
+      })
+      foot.appendChild(cancel)
+      box.appendChild(foot)
+
+      back.appendChild(box)
+      back.addEventListener('click', (event) => {
+        if (event.target === back) {
+          back.remove()
+          resolve(null)
+        }
+      })
+      document.body.appendChild(back)
+      manual.focus()
+    })
+  }
+
+  /**
+   * Downscale an uploaded image and hand it back as a data URL.
+   *
+   * Images are stored in this extension's settings, which is rewritten as one
+   * JSON object on every save, so the size matters twice over: a 4 MB screenshot
+   * would bloat every write and the sidebar would have to decode it on paint.
+   * Banners keep a 900px long edge (they are drawn up to ~60px tall, but a tall
+   * folder zooms into them), icons 128px.
+   */
+  function shrinkImage(file: File, max = 900): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onerror = () => reject(new Error('unreadable image'))
+      reader.onload = () => {
+        const source = String(reader.result ?? '')
+        const img = new Image()
+        img.onerror = () => reject(new Error('not an image'))
+        img.onload = () => {
+          const scale = Math.min(1, max / Math.max(img.width || 1, img.height || 1))
+          const width = Math.max(1, Math.round((img.width || max) * scale))
+          const height = Math.max(1, Math.round((img.height || max) * scale))
+          const canvas = document.createElement('canvas')
+          canvas.width = width
+          canvas.height = height
+          const ctx = canvas.getContext('2d')
+          if (!ctx) {
+            resolve(source)
+            return
+          }
+          ctx.drawImage(img, 0, 0, width, height)
+          // WebP keeps a transparent icon crisp at a fraction of the size, and
+          // any browser without it silently falls back to the original bytes.
+          const webp = canvas.toDataURL('image/webp', 0.85)
+          resolve(webp.startsWith('data:image/webp') ? webp : source)
+        }
+        img.src = source
+      }
+      reader.readAsDataURL(file)
+    })
+  }
+
+  async function renameFolder(path: string): Promise<void> {
+    const raw = await askText({
+      title: `Rename or move “${path}”`,
+      hint: 'Its whole branch follows. Change the parent part to move it elsewhere.',
+      value: path,
+      placeholder: 'New path',
+      confirm: 'Rename',
+    })
+    if (raw === null) return
+    const target = normalizePath(String(raw).trim())
+    if (!target || pathKey(target) === pathKey(path)) return
+    if (isInside(target, path)) {
+      state.error = 'A folder cannot be moved inside itself.'
+      paint()
+      return
+    }
+    const plan = planRename(
+      state.cards.map((character) => ({ id: character.id, folder: character.folder })),
+      path,
+      target,
+    )
+    if (plan.length) {
+      await runMove(plan.map((entry) => ({ id: entry.id, to: entry.to })), `Renamed to ${target}`)
+    }
+    // Empty folders and icons travel with it either way.
+    const emptyFolders = state.settings.emptyFolders.map((entry) =>
+      pathKey(entry) === pathKey(path) || isInside(entry, path)
+        ? normalizePath([target, ...segmentsOf(entry).slice(segmentsOf(path).length)].join('/'))
+        : entry,
+    )
+    state.settings.emptyFolders = emptyFolders
+    state.settings.styles = moveStyles(state.settings.styles, path, target)
+    saveSettings({ emptyFolders, styles: state.settings.styles })
+    state.folder = target
+    await reload()
+  }
+
+  async function deleteFolder(path: string): Promise<void> {
+    const members = state.cards.filter(
+      (character) => pathKey(character.folder) === pathKey(path) || isInside(character.folder, path),
+    )
+    const message = members.length
+      ? `Delete “${path}”?\n\n${members.length} character(s) move to “${parentOf(path) || 'no folder'}”. No character is deleted.`
+      : `Delete the empty folder “${path}”?`
+    if (!(await askConfirm(message, 'Delete folder'))) return
+    if (members.length) {
+      await runMove(members.map((character) => ({ id: character.id, to: parentOf(character.folder) })), '')
+    }
+    // Delete the folder in this panel only. `removeFolder` is deliberately not
+    // used: it edits the host's own list, and we never write there.
+    state.settings.emptyFolders = state.settings.emptyFolders.filter(
+      (entry) => pathKey(entry) !== pathKey(path) && !isInside(entry, path),
+    )
+    const styles = { ...state.settings.styles }
+    delete styles[pathKey(path)]
+    state.settings.styles = styles
+    saveSettings({ emptyFolders: state.settings.emptyFolders, styles })
+    state.notice = `Deleted ${path}`
+    state.folder = parentOf(path)
+    await reload()
+  }
+
+  function moveCharacters(ids: string[]): void {
+    if (!ids.length) return
+    chooseFolder(ids.length, (target) => {
+      void runMove(ids.map((id) => ({ id, to: target })), `Moved ${ids.length} to ${target || 'no folder'}`)
+    })
+  }
+
+  /**
+   * Move cards to a path as this panel understands it.
+   *
+   * `to` may be nested (`Cartoon/WinxClub/Stella`) but the host must only ever
+   * receive a real, flat folder. So the move is split: the part of `to` that is
+   * a host folder becomes `character.folder` (one write, the kind the character
+   * editor does), and whatever is left over goes into this panel's
+   * `assignments`. Nesting stays ours; the native tab stays flat.
+   */
+  async function runMove(moves: Array<{ id: string; to: string }>, done: string): Promise<void> {
+    const known = new Set<string>()
+    for (const entry of state.folders) if (!entry.includes('/')) known.add(pathKey(entry))
+    // A card's own folder is real too, even if the list never mentioned it.
+    for (const character of state.characters) {
+      const folder = normalizePath(String(character.folder ?? ''))
+      if (folder && !folder.includes('/')) known.add(pathKey(folder))
+    }
+    const split = (to: string): { host: string; sub: string } => {
+      const path = normalizePath(to)
+      if (!path) return { host: '', sub: '' }
+      const segments = segmentsOf(path)
+      for (let cut = segments.length; cut > 0; cut--) {
+        const head = segments.slice(0, cut).join('/')
+        if (known.has(pathKey(head)) || cut === 1) {
+          return { host: head, sub: segments.slice(cut).join('/') }
+        }
+      }
+      return { host: path, sub: '' }
+    }
+
+    const byHost = new Map<string, string[]>()
+    for (const move of moves) {
+      const { host } = split(move.to)
+      const list = byHost.get(host) ?? []
+      list.push(move.id)
+      byHost.set(host, list)
+    }
+
+    let moved = 0
+    const failures: string[] = []
+    for (const [host, ids] of byHost) {
+      // Only write the host when the real folder actually changes: a card moving
+      // between two sub-folders of the same folder needs no host call at all.
+      const needsWrite = ids.filter((id) => {
+        const current = state.characters.find((character) => character.id === id)
+        return pathKey(String(current?.folder ?? '')) !== pathKey(host)
+      })
+      if (!needsWrite.length) {
+        moved += ids.length
+      } else {
+        const result = await setManyFolders(needsWrite, host, (n, total) => {
+          if (total > 1) {
+            state.busy = `Moving ${moved + n} / ${moves.length}…`
+            const line = root.querySelector('.icm-busy')
+            if (line) line.textContent = state.busy
+            else paint()
+          }
+        })
+        moved += result.moved + (ids.length - needsWrite.length)
+        if (result.failed.length) failures.push(result.failed[0].reason)
+      }
+    }
+
+    // Then record our own side of it: the leftover part of the path.
+    for (const move of moves) {
+      const { host, sub } = split(move.to)
+      assign([move.id], host ? sub : '')
+    }
+
+    state.busy = ''
+    state.selection.clear()
+    await reload()
+    if (failures.length) {
+      state.error = `${moved} moved, ${failures.length} refused (${failures[0]}).`
+      paint()
+    } else if (done) {
+      state.notice = done
+      paint()
+    }
+  }
+
+  /** Folder chooser: searchable, shows the tree, accepts a typed path. */
+  function chooseFolder(count: number, onPick: (target: string) => void): void {
+    const back = el('div', 'icm-modalback')
+    const box = el('div', 'icm-modal')
+    box.appendChild(el('div', 'icm-mtitle', `Move ${count} character${count === 1 ? '' : 's'} to…`))
+
+    const input = el('input', 'icm-search') as HTMLInputElement
+    input.placeholder = 'Search a folder, or type a path'
+    box.appendChild(input)
+
+    const list = el('div', 'icm-mlist')
+    const nodes = flatten(tree())
+    let query = ''
+    const render = (): void => {
+      list.textContent = ''
+      const pick = (value: string): void => {
+        back.remove()
+        onPick(value)
+      }
+      const none = button('', 'icm-mitem')
+      none.textContent = '(no folder)'
+      none.addEventListener('click', () => pick(''))
+      list.appendChild(none)
+      const needle = foldText(query)
+      const shown = nodes.filter((node) => !needle || foldText(node.path).includes(needle))
+      for (const node of shown) {
+        const item = button('', 'icm-mitem')
+        item.textContent = node.name
+        item.title = node.path
+        item.style.paddingLeft = `${10 + (node.depth - 1) * 14}px`
+        item.addEventListener('click', () => pick(node.path))
+        list.appendChild(item)
+      }
+      if (needle && !shown.some((node) => foldText(node.path) === needle)) {
+        const create = button('', 'icm-mitem icm-mitem-new')
+        create.textContent = `Move to new folder “${normalizePath(query)}”`
+        create.addEventListener('click', async () => {
+          const path = normalizePath(query)
+          try {
+            await createFolder(path)
+          } catch {
+            /* the move itself creates it as a side effect of the folder string */
+          }
+          back.remove()
+          onPick(path)
+        })
+        list.appendChild(create)
+      }
+    }
+    input.addEventListener('input', () => {
+      query = input.value
+      render()
+    })
+    render()
+    box.appendChild(list)
+
+    const foot = el('div', 'icm-mfoot')
+    const confirm = button('Move here', 'icm-btn icm-primary')
+    confirm.addEventListener('click', () => {
+      const value = normalizePath(input.value)
+      back.remove()
+      onPick(value)
+    })
+    foot.appendChild(confirm)
+    const cancel = button('Cancel', 'icm-btn')
+    cancel.addEventListener('click', () => back.remove())
+    foot.appendChild(cancel)
+    box.appendChild(foot)
+
+    back.appendChild(box)
+    back.addEventListener('click', (event) => {
+      if (event.target === back) back.remove()
+    })
+    document.body.appendChild(back)
+    input.focus()
+  }
+
+  // -------------------------------------------------------------- lifecycle ----
+
+  /**
+   * Stop working entirely while the panel is not the visible tab.
+   *
+   * The host keeps every drawer panel mounted and merely hides the inactive ones,
+   * so our cards would otherwise be re-laid-out on every resize of the whole app
+   * even when the user is looking at another tab. That is the "it lags even when
+   * I'm not on the Char tab" report. Emptying the panel while off-screen leaves
+   * nothing to lay out, and the tab repaints from state when it comes back.
+   */
+  let offScreen = false
+  const offScreenObserver = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      const visible = entry.isIntersecting && entry.intersectionRect.width > 0
+      if (visible === !offScreen) continue
+      offScreen = !visible
+      if (offScreen) {
+        // Keep the DOM tiny: drop the grid, keep the shell.
+        for (const node of root.querySelectorAll('.icm-grid, .icm-list, .icm-folderlist, .icm-pager, .icm-batchbar')) node.remove()
+      } else {
+        paint()
+      }
+    }
+  }, { threshold: 0 })
+
+  /**
+   * Freeze the grid's width while the sidebar is dragged.
+   *
+   * Chrome re-lays-out the card grid on every pixel of a drag. Pinning the grid's
+   * pixel width (not the panel's) stops that reflow entirely: the panel edge keeps
+   * moving, the cards stay put, and the final width applies on release. This is
+   * the "Chrome lag fix" idea from SillyTavern, applied to our own element only.
+   *
+   * Detection is deliberately forgiving — a resize cursor at the grab point, or a
+   * grab near either edge of our box — and there is a toolbar toggle for the cases
+   * it misses.
+   */
+  const onPointerDown = (event: PointerEvent): void => {
+    if (!state.prefs.freezeWhileResizing || frozen) return
+    const target = event.target
+    const element = target instanceof HTMLElement ? target : null
+
+    const cursor = (() => {
+      const at = document.elementFromPoint(event.clientX, event.clientY)
+      return at ? getComputedStyle(at).cursor : ''
+    })()
+    const nearEdge = (() => {
+      const box = root.getBoundingClientRect()
+      if (box.width < 10) return false
+      return Math.abs(event.clientX - box.right) < 18 || Math.abs(event.clientX - box.left) < 18
+    })()
+    const isGrip = Boolean(
+      element?.closest('[class*="resize" i], [class*="grip" i], [data-resize-handle]'),
+    )
+    if (!isGrip && !nearEdge && !/resize|col-resize|ew-resize/.test(cursor)) return
+
+    const grid = root.querySelector<HTMLElement>('.icm-grid')
+    if (!grid) return
+    frozen = true
+    frozenWidth = `${Math.round(grid.getBoundingClientRect().width)}px`
+    grid.style.width = frozenWidth
+    grid.style.maxWidth = frozenWidth
+    root.classList.add('icm-freezing')
+  }
+  const onPointerUp = (): void => {
+    if (!frozen) return
+    frozen = false
+    frozenWidth = ''
+    root.classList.remove('icm-freezing')
+    for (const grid of root.querySelectorAll<HTMLElement>('.icm-grid')) {
+      grid.style.width = ''
+      grid.style.maxWidth = ''
+    }
+  }
+
+  /** Force the freeze on/off from the toolbar, for when auto-detection misses. */
+  function toggleFreeze(): void {
+    state.prefs = { ...state.prefs, freezeWhileResizing: !state.prefs.freezeWhileResizing }
+    savePrefs({ freezeWhileResizing: state.prefs.freezeWhileResizing })
+    paint()
+  }
+  document.addEventListener('pointerdown', onPointerDown, true)
+  document.addEventListener('pointerup', onPointerUp, true)
+  document.addEventListener('pointercancel', onPointerUp, true)
+
+  // Watch the panel's own box; the host hides an inactive tab by making it 0×0 or
+  // display:none, both of which the observer reports as not intersecting.
+  offScreenObserver.observe(root)
+
+  const onKey = (event: KeyboardEvent): void => {
+    if (!root.isConnected) return
+    // A batch-friendly shortcut: Escape leaves the mode or the settings page.
+    if (event.key === 'Escape') {
+      if (state.showSettings) {
+        state.showSettings = false
+        paint()
+      } else if (state.batch) {
+        state.batch = false
+        state.selection.clear()
+        paint()
+      }
+    }
+  }
+  document.addEventListener('keydown', onKey)
+
+  paint()
+
+  return {
+    root,
+    paint,
+    reload,
+    /**
+     * Adopt settings that arrived from storage after mount.
+     *
+     * The panel is mounted before the backend answers, so the stored library
+     * data (folder assignments in particular) lands later. Painting again is not
+     * enough: the state has to be replaced and the tree rebuilt, or every card
+     * would silently read as unfiled until the next reload.
+     */
+    adopt: (next: PanelSettings, nextPrefs: Prefs) => {
+      state.settings = next
+      state.prefs = nextPrefs
+      state.cards = materialise(state.characters)
+      state.page = 0
+      paint()
+    },
+    destroy: () => {
+      disposed = true
+      for (const timer of timers) clearTimeout(timer)
+      document.removeEventListener('keydown', onKey)
+      document.removeEventListener('pointerdown', onPointerDown, true)
+      document.removeEventListener('pointerup', onPointerUp, true)
+      document.removeEventListener('pointercancel', onPointerUp, true)
+      try {
+        offScreenObserver.disconnect()
+      } catch {
+        /* already gone */
+      }
+      closeMenus()
+      for (const node of document.querySelectorAll('.icm-modalback')) node.remove()
+    },
+  }
+}
+
+/** Tiny helper kept for readability at the call site. */
+export type PanelSettingsShape = PanelSettings
+export { DEFAULT_PREFS, SORT_FIELDS, VIEW_MODES, CARD_SIZE_MIN, CARD_SIZE_MAX }
+

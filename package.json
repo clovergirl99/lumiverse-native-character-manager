@@ -1,0 +1,14 @@
+{
+  "name": "native-character-manager",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun build src/frontend.ts --outfile dist/frontend.js --target browser",
+    "test": "bun test",
+    "test:browser": "node tests/browser-check.cjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.65.1"
+  }
+}

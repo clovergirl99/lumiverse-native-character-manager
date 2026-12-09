@@ -79,6 +79,8 @@ export interface PanelSettings {
   styles: Record<string, FolderStyle>
   /** Collapsed paths, lower-cased. */
   collapsed: string[]
+  /** Parent folders that also display cards from every nested level. */
+  includeSubfolderCards: string[]
   /** Open path in the panel. */
   current: string
   favourites: string[]
@@ -90,6 +92,7 @@ export const DEFAULT_PANEL_SETTINGS: PanelSettings = {
   assignments: {},
   styles: {},
   collapsed: [],
+  includeSubfolderCards: [],
   current: '',
   favourites: [],
   showAvatars: true,
@@ -401,6 +404,7 @@ export function sanitizePanelSettings(raw: unknown): PanelSettings {
     assignments: assignmentsOf(src.assignments),
     styles,
     collapsed: strings(src.collapsed).map((v) => v.toLowerCase()),
+    includeSubfolderCards: [...new Set(strings(src.includeSubfolderCards).map(pathKey).filter(Boolean))],
     current: typeof src.current === 'string' ? normalizePath(src.current) : '',
     favourites: strings(src.favourites),
     showAvatars: typeof src.showAvatars === 'boolean' ? src.showAvatars : DEFAULT_PANEL_SETTINGS.showAvatars,

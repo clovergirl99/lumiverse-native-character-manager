@@ -311,14 +311,14 @@ export function mountPanel(
    * The characters the current view should show, already sorted.
    *
    * Two different questions, deliberately answered differently:
-   *  - **browsing a folder** shows only the characters filed DIRECTLY in it, like
-   *    a file manager; nested folders are separate rows with their own totals.
+   *  - **browsing a folder** shows directly filed cards, plus nested cards when
+   *    enabled for that parent; nested folders remain separately accessible.
    *  - **searching** looks through the whole library, because a search that
    *    ignored subfolders would be useless.
    */
   function visible(): CharacterRecord[] {
     const signature = JSON.stringify([
-      state.query, state.prefs.searchScope, state.folder,
+      state.query, state.prefs.searchScope, state.folder, state.settings.includeSubfolderCards,
       state.includeTags, state.excludeTags, state.favouritesOnly,
       state.prefs.sort, state.prefs.direction,
       state.characters.length, state.chats.size, [...state.favourites].length,
@@ -331,7 +331,7 @@ export function mountPanel(
       scope: state.prefs.searchScope,
       // Browsing: exact folder. Searching: everywhere the other filters allow.
       folder: searching ? '' : state.folder === null ? '' : state.folder,
-      exactFolder: true,
+      exactFolder: !state.settings.includeSubfolderCards.includes(pathKey(state.folder ?? '')),
       includeTags: state.includeTags,
       excludeTags: state.excludeTags,
       favouritesOnly: state.favouritesOnly,
@@ -666,6 +666,14 @@ export function mountPanel(
     if (state.query) {
       crumbs.appendChild(el('span', 'icm-crumbnote', `· ${place()}`))
     }
+    if (!state.query && here !== null) {
+      const add = button('', 'icm-iconbtn icm-breadcrumb-add')
+      add.title = here ? 'New folder inside this one' : 'New folder'
+      add.setAttribute('aria-label', add.title)
+      add.appendChild(icon(ICONS.plus, 14))
+      add.addEventListener('click', () => void newFolder())
+      crumbs.appendChild(add)
+    }
     root.appendChild(crumbs)
   }
 
@@ -683,12 +691,27 @@ export function mountPanel(
     const children = here === null ? [] : trail.length ? trail[trail.length - 1].children : nodes
 
     // Subfolders only when browsing, never during a search: a search is a list.
-    // Every level gets a "New folder" row, so the plus button is not the only way
-    // in: inside winxClub you see the affordance right there, where it is needed.
+    // New folder lives in the breadcrumb so it does not take up a folder row.
+    if (!state.query && here && children.length) {
+      const choice = el('label', 'icm-subfolder-choice icm-pad')
+      const toggle = el('input') as HTMLInputElement
+      toggle.type = 'checkbox'
+      toggle.checked = state.settings.includeSubfolderCards.includes(pathKey(here))
+      toggle.addEventListener('change', () => {
+        const key = pathKey(here)
+        const selected = state.settings.includeSubfolderCards.filter(entry => entry !== key)
+        state.settings.includeSubfolderCards = toggle.checked ? [...selected, key] : selected
+        saveSettings({ includeSubfolderCards: state.settings.includeSubfolderCards })
+        state.page = 0
+        paintKeepingScroll()
+      })
+      choice.append(toggle, el('span', '', 'Show cards from subfolders'))
+      root.appendChild(choice)
+    }
+
     if (!state.query) {
       const list = el('div', 'icm-folderlist icm-pad')
       for (const node of children) list.appendChild(folderRow(node))
-      list.appendChild(newFolderRow())
       root.appendChild(list)
     }
 
@@ -712,19 +735,6 @@ export function mountPanel(
     const slice = list.slice(start, start + pageSize)
     root.appendChild(state.prefs.view === 'list' ? listView(slice) : gridView(slice))
     if (windowed) root.appendChild(pager(list.length, pageSize))
-  }
-
-  function newFolderRow(): HTMLElement {
-    const here = state.folder ?? ''
-    const row = el('div', 'icm-frow icm-fnewrow')
-    row.style.setProperty('--icm-fs', String(clampScale(state.prefs.folderScale)))
-    const open = button('', 'icm-fopen')
-    open.appendChild(icon(ICONS.plus, 14))
-    const label = here ? 'New folder inside this one' : 'New folder'
-    open.append(el('span', 'icm-fname icm-fnewlabel', label))
-    open.addEventListener('click', () => void newFolder())
-    row.appendChild(open)
-    return row
   }
 
   function folderRow(node: FolderNode): HTMLElement {
@@ -2105,7 +2115,10 @@ export function mountPanel(
     )
     state.settings.emptyFolders = emptyFolders
     state.settings.styles = moveStyles(state.settings.styles, path, target)
-    saveSettings({ emptyFolders, styles: state.settings.styles })
+    state.settings.includeSubfolderCards = state.settings.includeSubfolderCards.map(entry =>
+      pathKey(entry) === pathKey(path) || isInside(entry, path)
+        ? pathKey([target, ...segmentsOf(entry).slice(segmentsOf(path).length)].join('/')) : entry)
+    saveSettings({ emptyFolders, styles: state.settings.styles, includeSubfolderCards: state.settings.includeSubfolderCards })
     state.folder = target
     await reload()
   }
@@ -2129,7 +2142,8 @@ export function mountPanel(
     const styles = { ...state.settings.styles }
     delete styles[pathKey(path)]
     state.settings.styles = styles
-    saveSettings({ emptyFolders: state.settings.emptyFolders, styles })
+    state.settings.includeSubfolderCards = state.settings.includeSubfolderCards.filter(entry => pathKey(entry) !== pathKey(path) && !isInside(entry, path))
+    saveSettings({ emptyFolders: state.settings.emptyFolders, styles, includeSubfolderCards: state.settings.includeSubfolderCards })
     state.notice = `Deleted ${path}`
     state.folder = parentOf(path)
     await reload()

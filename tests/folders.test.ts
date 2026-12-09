@@ -198,6 +198,7 @@ eq('Unsorted excludes cards filed elsewhere', matchesFolder(
 
   // Filtering: folder scope includes the subtree, which is what "in Anime" means.
   eq('folder includes descendants', characters.filter((c) => matches(c, { ...base, folder: 'Anime' })).map((c) => c.id), ['a', 'c', 'd'])
+  eq('direct-only browsing excludes nested cards', characters.filter((c) => matches(c, { ...base, folder: 'Anime', exactFolder: true })).map((c) => c.id), ['d'])
   eq('a leaf folder excludes siblings', characters.filter((c) => matches(c, { ...base, folder: 'Cartoon' })).map((c) => c.id), ['b'])
   eq('tags are ANDed', characters.filter((c) => matches(c, { ...base, includeTags: ['naruto', 'shonen'] })).map((c) => c.id), ['a'])
   eq('excluded tags remove matches', characters.filter((c) => matches(c, { ...base, excludeTags: ['Shonen'] })).map((c) => c.id), ['b', 'c', 'd'])
@@ -230,3 +231,8 @@ eq('Unsorted excludes cards filed elsewhere', matchesFolder(
   eq('fixed columns win', gridTemplate({ ...DEFAULT_PREFS, columns: 3 }), 'repeat(3, minmax(0, 1fr))')
 }
 
+
+// Per-parent subtree display choices are normalized and survive settings loads.
+eq('missing subtree options keep direct-only browsing', sanitizePanelSettings({}).includeSubfolderCards, [])
+eq('subtree options normalize and deduplicate', sanitizePanelSettings({includeSubfolderCards:[' Slow Burns / Betrayal ', 'slow burns/betrayal', 'Other', '', 12]}).includeSubfolderCards, ['slow burns/betrayal','other'])
+eq('invalid subtree options cannot enable every folder', sanitizePanelSettings({includeSubfolderCards:true}).includeSubfolderCards, [])

@@ -65,8 +65,12 @@ export const PANEL_CSS = `
 .icm-tagname { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---- folders ---- */
+.icm-subfolder-choice { display:flex;align-items:center;gap:6px;flex:0 0 auto;font-size:11px;cursor:pointer;color:var(--lumiverse-text-muted,#999); }
+.icm-subfolder-choice input { margin:0;width:14px;height:14px;accent-color:var(--lumiverse-primary); }
+
 .icm-crumbs { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; flex: 0 0 auto; padding-bottom: 4px; color: var(--lumiverse-text-muted,#999); }
 .icm-crumb { padding: 2px 4px; font: inherit; font-size: 12px; cursor: pointer; color: var(--lumiverse-text-muted,#999); background: none; border: 0; border-radius: 4px; white-space: nowrap; max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.icm-breadcrumb-add { margin-left:auto; width:26px;height:26px;flex:0 0 26px; }
 .icm-crumb:hover { color: var(--lumiverse-text); background: var(--lumiverse-fill); }
 .icm-crumbs .icm-cur { color: var(--lumiverse-primary); font-weight: 600; }
 .icm-crumbnote { font-size: 11px; color: var(--lumiverse-text-muted,#999); }
@@ -88,10 +92,6 @@ export const PANEL_CSS = `
 .icm-frow:hover .icm-facts { opacity: 1; }
 .icm-facts .icm-mini { background: none; }
 .icm-facts .icm-mini:hover { background: var(--lumiverse-fill); }
-.icm-fnewrow { opacity: .75; }
-.icm-fnewrow:hover { opacity: 1; }
-.icm-fnewrow .icm-fopen svg { color: var(--lumiverse-primary); }
-.icm-fnewlabel { font-weight: 500; color: var(--lumiverse-primary); }
 
 /* ---- the grid ---- */
 .icm-grid { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: grid; gap: 10px; padding: 4px 10px 14px; align-content: start; }

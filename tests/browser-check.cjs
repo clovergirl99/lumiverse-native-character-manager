@@ -224,10 +224,62 @@ const server = http.createServer(async (req, res) => {
       if(width===390){
         assert.ok(await page.locator('.icm-toolbar').evaluate(e=>e.getBoundingClientRect().height)<=33,'compact mobile search row');
         assert.ok(await page.locator('.icm-tools').evaluate(e=>e.getBoundingClientRect().height)<=32,'compact mobile controls');
-        assert.ok(await page.locator('.icm-fnewrow').evaluate(e=>e.getBoundingClientRect().height)<=29,'new-folder height stays compact even with tall folder setting');
+        assert.equal(await page.locator('.icm-fnewrow').count(),0,'new-folder row is replaced by a breadcrumb button');
       }
 
 
+
+      // Each parent can independently include its entire subtree, without moving cards.
+      const originalHosts=Object.fromEntries(['extra-79','extra-78','extra-77'].map(id=>[id,cards.find(c=>c.id===id).folder]));
+      cards.find(c=>c.id==='extra-79').folder='Parent';
+      cards.find(c=>c.id==='extra-78').folder='Parent';
+      cards.find(c=>c.id==='extra-77').folder='Other';
+      const originalLibrary=structuredClone(accountSettings['nativeCharacterManager.library.v1']);
+      accountSettings['nativeCharacterManager.library.v1']={...originalLibrary,
+        emptyFolders:[...originalLibrary.emptyFolders,'Parent/Sub/Deep','Other/Sub'],
+        assignments:{...originalLibrary.assignments,'extra-79':'Sub/Deep','extra-78':'','extra-77':'Sub'}};
+      await page.evaluate(()=>window.remountManager());
+      await page.locator('.icm-fname',{hasText:/^Parent$/}).click();
+      const subtreeToggle=()=>page.getByRole('checkbox',{name:'Show cards from subfolders'});
+      assert.equal(await subtreeToggle().isChecked(),false);
+      const breadcrumbAdd=page.getByRole('button',{name:'New folder inside this one',exact:true});
+      const addGeometry=await breadcrumbAdd.evaluate(e=>{const b=e.getBoundingClientRect(),p=e.parentElement.getBoundingClientRect();return{right:p.right-b.right,width:b.width,text:e.textContent}});
+      assert.ok(addGeometry.right<=12&&addGeometry.width<=30,'breadcrumb plus sits at the far right');
+      assert.equal(addGeometry.text,'','new-folder breadcrumb button is icon-only');
+      await breadcrumbAdd.click();
+      await page.locator('.icm-modal').waitFor();
+      await page.locator('.icm-modal button',{hasText:/^Cancel$/}).click();
+
+      assert.equal(await page.locator('[data-icm-id="extra-78"]').count(),1,'direct cards remain visible');
+      assert.equal(await page.locator('[data-icm-id="extra-79"]').count(),0,'nested cards default to hidden in parent');
+      await subtreeToggle().check();
+      await page.locator('[data-icm-id="extra-79"]').waitFor();
+      assert.equal(await page.locator('[data-icm-id="extra-78"]').count(),1,'enabling includes own cards too');
+      assert.equal(await page.locator('[data-icm-id="extra-77"]').count(),0,'sibling branch stays excluded');
+      await page.locator('.icm-crumb',{hasText:/^All$/}).click();
+      await page.locator('.icm-fname',{hasText:/^Other$/}).click();
+      assert.equal(await subtreeToggle().isChecked(),false,'each parent starts independently');
+      await subtreeToggle().check();
+      await page.locator('[data-icm-id="extra-77"]').waitFor();
+      await page.waitForFunction(()=>!document.querySelector('.ncm-save-status')?.textContent);
+      await page.evaluate(()=>window.remountManager());
+      await page.locator('.icm-fname',{hasText:/^Parent$/}).click();
+      assert.equal(await subtreeToggle().isChecked(),true,'parent choice survives reload');
+      await page.locator('[data-icm-id="extra-79"]').waitFor();
+      await subtreeToggle().uncheck();
+      assert.equal(await page.locator('[data-icm-id="extra-79"]').count(),0,'disabling immediately hides nested cards');
+      assert.equal(await page.locator('[data-icm-id="extra-78"]').count(),1,'disabling leaves direct cards visible');
+      await page.locator('.icm-fname',{hasText:/^Sub$/}).click();
+      assert.equal(await subtreeToggle().isChecked(),false,'a nested parent has its own choice');
+      await subtreeToggle().check();
+      await page.locator('[data-icm-id="extra-79"]').waitFor();
+      await page.locator('.icm-crumb',{hasText:/^All$/}).click();
+      await page.locator('.icm-fname',{hasText:/^Other$/}).click();
+      assert.equal(await subtreeToggle().isChecked(),true,'changing a different parent leaves this choice intact');
+      await page.waitForFunction(()=>!document.querySelector('.ncm-save-status')?.textContent);
+      for(const [id,folder] of Object.entries(originalHosts))cards.find(c=>c.id===id).folder=folder;
+      accountSettings['nativeCharacterManager.library.v1']=originalLibrary;
+      await page.evaluate(()=>window.remountManager());
 
       // The original root may be replaced by React when the tab remounts.
       await page.evaluate(()=>{const old=document.querySelector('#original');old.replaceWith(old.cloneNode(true));window.attachOriginal()});
@@ -273,7 +325,7 @@ const server = http.createServer(async (req, res) => {
       assert.equal(await page.locator('#original-import').isVisible(),true);
       assert.equal(await page.evaluate(()=>window.events.size),0);
       assert.deepEqual(errors,[]);
-      console.log(JSON.stringify({width,nativeTab:true,largeFolderGrid:true,largeFolderList:true,portraitsDuringResize:true,themeButtonAlignment:!!themeCss,recentNewestFirst:true,compactToolbar:true,cardWidthInSettings:true,settingsSurviveExtensionReload:true,strictSettingsKeys:true,folderFontStable:true,countFontStable:true,bannerDrag:true,mobileCompactRows:true,customIconSizing:true,iconVerticallyCentered:true,favouritesTab:true,nativeGroupsTab:true,editorInEveryView:true,originalTools:true,preferencesSaved:true,remount:true,noAutomaticWrites:true,moveToNoFolder:true,unsortedAfterReload:true,moveOutOfUnsorted:true,teardown:true}));
+      console.log(JSON.stringify({width,nativeTab:true,largeFolderGrid:true,largeFolderList:true,portraitsDuringResize:true,themeButtonAlignment:!!themeCss,recentNewestFirst:true,compactToolbar:true,cardWidthInSettings:true,settingsSurviveExtensionReload:true,strictSettingsKeys:true,folderFontStable:true,countFontStable:true,breadcrumbPlus:true,perFolderSubtreeVisibility:true,bannerDrag:true,mobileCompactRows:true,customIconSizing:true,iconVerticallyCentered:true,favouritesTab:true,nativeGroupsTab:true,editorInEveryView:true,originalTools:true,preferencesSaved:true,remount:true,noAutomaticWrites:true,moveToNoFolder:true,unsortedAfterReload:true,moveOutOfUnsorted:true,teardown:true}));
       await page.close();
     }
   } finally { await browser.close(); server.close(); }

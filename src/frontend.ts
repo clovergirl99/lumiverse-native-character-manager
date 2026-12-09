@@ -73,10 +73,6 @@ const CSS = `
     .ncm-content .icm-tools{padding:0 10px 3px!important;gap:3px!important}
     .ncm-content .icm-tools .icm-select{height:25px!important;min-height:0!important;font-size:10px!important;padding-block:0!important}
     .ncm-content .icm-tools .icm-segbtn{height:23px!important;min-height:0!important;padding:0!important}
-    .ncm-content .icm-fnewrow{min-height:28px!important;height:28px!important;--icm-fs:1!important}
-    .ncm-content .icm-fnewrow .icm-fopen{height:28px!important;min-height:0!important;padding:3px 8px!important;gap:6px!important}
-    .ncm-content .icm-fnewrow .icm-fnewlabel{font-size:10px!important;line-height:16px!important}
-    .ncm-content .icm-fnewrow .icm-fopen svg{width:13px!important;height:13px!important}
   }
   @media(hover:none){.icm .icm-ctools,.icm .icm-card .icm-star{opacity:1}}
 `

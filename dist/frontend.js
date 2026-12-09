@@ -16,6 +16,7 @@ var DEFAULT_PANEL_SETTINGS = {
   assignments: {},
   styles: {},
   collapsed: [],
+  includeSubfolderCards: [],
   current: "",
   favourites: [],
   showAvatars: true
@@ -233,6 +234,7 @@ function sanitizePanelSettings(raw) {
     assignments: assignmentsOf(src.assignments),
     styles,
     collapsed: strings(src.collapsed).map((v) => v.toLowerCase()),
+    includeSubfolderCards: [...new Set(strings(src.includeSubfolderCards).map(pathKey).filter(Boolean))],
     current: typeof src.current === "string" ? normalizePath(src.current) : "",
     favourites: strings(src.favourites),
     showAvatars: typeof src.showAvatars === "boolean" ? src.showAvatars : DEFAULT_PANEL_SETTINGS.showAvatars
@@ -719,6 +721,7 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       state.query,
       state.prefs.searchScope,
       state.folder,
+      state.settings.includeSubfolderCards,
       state.includeTags,
       state.excludeTags,
       state.favouritesOnly,
@@ -735,7 +738,7 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       query: state.query,
       scope: state.prefs.searchScope,
       folder: searching ? "" : state.folder === null ? "" : state.folder,
-      exactFolder: true,
+      exactFolder: !state.settings.includeSubfolderCards.includes(pathKey(state.folder ?? "")),
       includeTags: state.includeTags,
       excludeTags: state.excludeTags,
       favouritesOnly: state.favouritesOnly,
@@ -1031,6 +1034,14 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
     if (state.query) {
       crumbs.appendChild(el("span", "icm-crumbnote", `· ${place()}`));
     }
+    if (!state.query && here !== null) {
+      const add = button("", "icm-iconbtn icm-breadcrumb-add");
+      add.title = here ? "New folder inside this one" : "New folder";
+      add.setAttribute("aria-label", add.title);
+      add.appendChild(icon(ICONS.plus, 14));
+      add.addEventListener("click", () => void newFolder());
+      crumbs.appendChild(add);
+    }
     root.appendChild(crumbs);
   }
   function place() {
@@ -1044,11 +1055,26 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
     const here = state.folder;
     const trail = here ? trailFor(nodes, here) : [];
     const children = here === null ? [] : trail.length ? trail[trail.length - 1].children : nodes;
+    if (!state.query && here && children.length) {
+      const choice = el("label", "icm-subfolder-choice icm-pad");
+      const toggle = el("input");
+      toggle.type = "checkbox";
+      toggle.checked = state.settings.includeSubfolderCards.includes(pathKey(here));
+      toggle.addEventListener("change", () => {
+        const key = pathKey(here);
+        const selected = state.settings.includeSubfolderCards.filter((entry) => entry !== key);
+        state.settings.includeSubfolderCards = toggle.checked ? [...selected, key] : selected;
+        saveSettings({ includeSubfolderCards: state.settings.includeSubfolderCards });
+        state.page = 0;
+        paintKeepingScroll();
+      });
+      choice.append(toggle, el("span", "", "Show cards from subfolders"));
+      root.appendChild(choice);
+    }
     if (!state.query) {
       const list = el("div", "icm-folderlist icm-pad");
       for (const node of children)
         list.appendChild(folderRow(node));
-      list.appendChild(newFolderRow());
       root.appendChild(list);
     }
     const browsingRoot = !state.query && !here && children.length > 0;
@@ -1068,18 +1094,6 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
     root.appendChild(state.prefs.view === "list" ? listView(slice) : gridView(slice));
     if (windowed)
       root.appendChild(pager(list.length, pageSize));
-  }
-  function newFolderRow() {
-    const here = state.folder ?? "";
-    const row = el("div", "icm-frow icm-fnewrow");
-    row.style.setProperty("--icm-fs", String(clampScale(state.prefs.folderScale)));
-    const open = button("", "icm-fopen");
-    open.appendChild(icon(ICONS.plus, 14));
-    const label = here ? "New folder inside this one" : "New folder";
-    open.append(el("span", "icm-fname icm-fnewlabel", label));
-    open.addEventListener("click", () => void newFolder());
-    row.appendChild(open);
-    return row;
   }
   function folderRow(node) {
     const style = styleOf(state.settings.styles, node.path);
@@ -2321,7 +2335,8 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
     const emptyFolders = state.settings.emptyFolders.map((entry) => pathKey(entry) === pathKey(path) || isInside(entry, path) ? normalizePath([target, ...segmentsOf(entry).slice(segmentsOf(path).length)].join("/")) : entry);
     state.settings.emptyFolders = emptyFolders;
     state.settings.styles = moveStyles(state.settings.styles, path, target);
-    saveSettings({ emptyFolders, styles: state.settings.styles });
+    state.settings.includeSubfolderCards = state.settings.includeSubfolderCards.map((entry) => pathKey(entry) === pathKey(path) || isInside(entry, path) ? pathKey([target, ...segmentsOf(entry).slice(segmentsOf(path).length)].join("/")) : entry);
+    saveSettings({ emptyFolders, styles: state.settings.styles, includeSubfolderCards: state.settings.includeSubfolderCards });
     state.folder = target;
     await reload();
   }
@@ -2339,7 +2354,8 @@ ${members.length} character(s) move to “${parentOf(path) || "no folder"}”. N
     const styles = { ...state.settings.styles };
     delete styles[pathKey(path)];
     state.settings.styles = styles;
-    saveSettings({ emptyFolders: state.settings.emptyFolders, styles });
+    state.settings.includeSubfolderCards = state.settings.includeSubfolderCards.filter((entry) => pathKey(entry) !== pathKey(path) && !isInside(entry, path));
+    saveSettings({ emptyFolders: state.settings.emptyFolders, styles, includeSubfolderCards: state.settings.includeSubfolderCards });
     state.notice = `Deleted ${path}`;
     state.folder = parentOf(path);
     await reload();
@@ -2664,8 +2680,12 @@ var PANEL_CSS = `
 .icm-tagname { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* ---- folders ---- */
+.icm-subfolder-choice { display:flex;align-items:center;gap:6px;flex:0 0 auto;font-size:11px;cursor:pointer;color:var(--lumiverse-text-muted,#999); }
+.icm-subfolder-choice input { margin:0;width:14px;height:14px;accent-color:var(--lumiverse-primary); }
+
 .icm-crumbs { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; flex: 0 0 auto; padding-bottom: 4px; color: var(--lumiverse-text-muted,#999); }
 .icm-crumb { padding: 2px 4px; font: inherit; font-size: 12px; cursor: pointer; color: var(--lumiverse-text-muted,#999); background: none; border: 0; border-radius: 4px; white-space: nowrap; max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+.icm-breadcrumb-add { margin-left:auto; width:26px;height:26px;flex:0 0 26px; }
 .icm-crumb:hover { color: var(--lumiverse-text); background: var(--lumiverse-fill); }
 .icm-crumbs .icm-cur { color: var(--lumiverse-primary); font-weight: 600; }
 .icm-crumbnote { font-size: 11px; color: var(--lumiverse-text-muted,#999); }
@@ -2687,10 +2707,6 @@ var PANEL_CSS = `
 .icm-frow:hover .icm-facts { opacity: 1; }
 .icm-facts .icm-mini { background: none; }
 .icm-facts .icm-mini:hover { background: var(--lumiverse-fill); }
-.icm-fnewrow { opacity: .75; }
-.icm-fnewrow:hover { opacity: 1; }
-.icm-fnewrow .icm-fopen svg { color: var(--lumiverse-primary); }
-.icm-fnewlabel { font-weight: 500; color: var(--lumiverse-primary); }
 
 /* ---- the grid ---- */
 .icm-grid { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: grid; gap: 10px; padding: 4px 10px 14px; align-content: start; }
@@ -2926,10 +2942,6 @@ var CSS = `
     .ncm-content .icm-tools{padding:0 10px 3px!important;gap:3px!important}
     .ncm-content .icm-tools .icm-select{height:25px!important;min-height:0!important;font-size:10px!important;padding-block:0!important}
     .ncm-content .icm-tools .icm-segbtn{height:23px!important;min-height:0!important;padding:0!important}
-    .ncm-content .icm-fnewrow{min-height:28px!important;height:28px!important;--icm-fs:1!important}
-    .ncm-content .icm-fnewrow .icm-fopen{height:28px!important;min-height:0!important;padding:3px 8px!important;gap:6px!important}
-    .ncm-content .icm-fnewrow .icm-fnewlabel{font-size:10px!important;line-height:16px!important}
-    .ncm-content .icm-fnewrow .icm-fopen svg{width:13px!important;height:13px!important}
   }
   @media(hover:none){.icm .icm-ctools,.icm .icm-card .icm-star{opacity:1}}
 `;

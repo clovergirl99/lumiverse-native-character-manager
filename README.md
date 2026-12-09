@@ -4,6 +4,10 @@ Ikarus-style organization **inside Lumiverse's existing Characters tab**, with r
 
 Based on [IkarusV's Character Manager v2.6.1](https://github.com/IkarusV/Ikarus-char-manager-Lumiverse-ext-/tree/6da6ef8459f28d5b810c836bb1706ae2e7dbdbfe), used under the MIT license. This is an independent adaptation, not an official Ikarus release.
 
+## v1.3.0 — per-folder nested card visibility
+
+Open any folder with subfolders and toggle **Show cards from subfolders** under the breadcrumb. Off shows only cards filed directly in that parent; on also includes cards in all nested levels. Each parent's choice is saved independently in account settings and restored after reload/update. Existing folders default to off. The option follows folder renames, and deleting a branch clears its saved choices. Search still covers the whole library. New folder creation is an icon-only **+** at the far right of the breadcrumb bar on desktop and mobile, replacing the separate New folder row.
+
 ## v1.2.1 — banner dragging and compact mobile rows
 
 Folder banner dragging now pans the image with your finger/mouse, without jumping on press. Movement uses the actual image overflow at the current zoom, and the crop preview keeps its height inside the scrolling dialog. Zoom in to create room to pan an image that already fits an axis. Saved crops survive reloads.
@@ -86,7 +90,7 @@ bun run build
 bun test
 ```
 
-The folder/filter/sorting suite contains 99 tests. The browser check exercises the compiled frontend at phone and desktop sizes, native editor IDs, all three views, the Original view switch, settings, and cleanup:
+The folder/filter/sorting suite contains 103 tests. The browser check exercises the compiled frontend at phone and desktop sizes, native editor IDs, all three views, the Original view switch, settings, and cleanup:
 
 ```sh
 npm install

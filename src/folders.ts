@@ -42,6 +42,16 @@ export interface FolderStyle {
   zoom?: number
   /** A separate square-ish icon image, shown where the glyph would sit. */
   iconImage?: string
+  /** Custom glyph/image size in CSS pixels, independent of row height. */
+  iconSize?: number
+}
+
+export const ICON_SIZE_MIN = 12
+export const ICON_SIZE_MAX = 128
+export function folderIconSize(value: unknown, scale = 1): number {
+  const legacy = 20 * (Number.isFinite(scale) ? Math.min(3, Math.max(0.9, scale)) : 1)
+  const size = typeof value === 'number' && Number.isFinite(value) ? value : legacy
+  return Math.round(Math.min(ICON_SIZE_MAX, Math.max(ICON_SIZE_MIN, size)))
 }
 
 /** How visible a folder's uploaded banner is until someone changes the slider. */
@@ -272,6 +282,7 @@ export function setStyle(
       ...(color ? { color } : {}),
       ...(image ? { image, opacity, focusX, focusY, zoom } : {}),
       ...(iconImage ? { iconImage } : {}),
+      ...((icon || iconImage) && typeof style.iconSize === 'number' && Number.isFinite(style.iconSize) ? { iconSize: folderIconSize(style.iconSize) } : {}),
     }
   }
   return next
@@ -368,6 +379,7 @@ export function sanitizePanelSettings(raw: unknown): PanelSettings {
             ? { image, opacity, focusX: fraction(record.focusX, 0.5), focusY: fraction(record.focusY, 0.5), zoom }
             : {}),
           ...(iconImage ? { iconImage } : {}),
+          ...((icon || iconImage) && typeof record.iconSize === 'number' && Number.isFinite(record.iconSize) ? { iconSize: folderIconSize(record.iconSize) } : {}),
         }
       }
     }

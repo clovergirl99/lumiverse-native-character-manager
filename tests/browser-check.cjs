@@ -4,7 +4,7 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
-let settings, writes, favourites;
+let settings, accountSettings, writes, favourites;
 const cards = [
   {id:'a',name:'Alex',creator:'Creator A',updated_at:100,folder:'Stories',tags:['Angst']},
   {id:'b',name:'Alex',creator:'Creator B',updated_at:200,folder:'Stories',tags:['Drama']},
@@ -29,6 +29,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/theme.css') {res.setHeader('Content-Type','text/css'); return res.end(themeCss);}
     if (url.pathname === '/frontend.js') {res.setHeader('Content-Type','text/javascript'); return res.end(fs.readFileSync(path.join(__dirname,'../dist/frontend.js'),'utf8'));}
     if (url.pathname.startsWith('/prefs/')) {const k=url.pathname.slice(7); if(req.method==='PUT') settings[k]=JSON.parse(data); return json(settings[k]??null);}
+    if (url.pathname.startsWith('/api/v1/settings/nativeCharacterManager.')) {const key=decodeURIComponent(url.pathname.split('/').at(-1));if(req.method==='PUT')accountSettings[key]=JSON.parse(data).value;if(!Object.hasOwn(accountSettings,key)){res.statusCode=404;return json({error:'Not found'})}return json({key,value:accountSettings[key],updated_at:Date.now()})}
     if (req.method !== 'GET') writes.push({path:url.pathname,body:data});
     if (url.pathname === '/api/v1/characters') return json({data:cards,total:cards.length});
     if (url.pathname==='/api/v1/settings/favorites'){if(req.method==='PUT')favourites=JSON.parse(data).value;return json({value:favourites})}if (url.pathname.startsWith('/api/v1/settings/')) return json({value:[]});
@@ -45,7 +46,7 @@ const server = http.createServer(async (req, res) => {
   const browser=await chromium.launch({executablePath:process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
   try {
     for (const width of [390,1100]) {
-      settings={}; writes=[];favourites=['b'];
+      settings={};accountSettings={};writes=[];favourites=['b'];
       cards.find(card=>card.id==='a').folder='Stories';
       const page=await browser.newPage({viewport:{width,height:860},hasTouch:width===390,isMobile:width===390});
       const errors=[];page.on('pageerror',error=>errors.push(error.message));
@@ -121,7 +122,7 @@ const server = http.createServer(async (req, res) => {
       await page.locator('[data-icm-id="a"] .ncm-edit').waitFor();
       await page.locator('button[title="List"]').click();
       await page.waitForFunction(()=>document.querySelector('.icm-lrow'));
-      assert.equal(settings['manager:preferences'].view,'list');
+      assert.equal(accountSettings['nativeCharacterManager.preferences.v1'].view,'list');
       // Compact collection tabs use real favourites and the native Groups UI.
       await page.locator('[data-ncm-collection="favorites"]').click();
       await page.waitForFunction(()=>document.querySelectorAll('.icm-lrow').length===1&&document.querySelector('[data-icm-id="b"]'));
@@ -131,36 +132,69 @@ const server = http.createServer(async (req, res) => {
       assert.equal(await page.locator('.ncm-content').isVisible(),false);
       await page.locator('[data-ncm-collection="all"]').click();
       await page.locator('.icm-fname',{hasText:'Stories'}).waitFor();
-      const oldFolder=await page.locator('.icm-frow').first().evaluate(row=>({height:row.getBoundingClientRect().height,font:getComputedStyle(row.querySelector('.icm-fname')).fontSize}));
+      const oldFolder=await page.locator('.icm-frow').first().evaluate(row=>({height:row.getBoundingClientRect().height,font:getComputedStyle(row.querySelector('.icm-fname')).fontSize,count:getComputedStyle(row.querySelector('.icm-count')).fontSize}));
       await page.locator('button[title="Panel settings"]').click();
       assert.equal(await page.locator('input[aria-label="Card width"]').count(),1);
-      const saveWidth=page.waitForResponse(response=>response.url().includes('/prefs/manager:preferences')&&response.request().method()==='PUT');
+      await page.locator('.icm-setrow').filter({hasText:'Columns'}).locator('select').selectOption('2');
+      await page.locator('.icm-setrow').filter({hasText:'Per page'}).locator('select').selectOption('50');
+      await page.locator('.icm-setrow').filter({hasText:'Names'}).locator('input[type="checkbox"]').uncheck();
+      await page.getByRole('checkbox',{name:/^Tags /}).uncheck();
+
+      const saveWidth=page.waitForResponse(response=>response.url().includes('/api/v1/settings/nativeCharacterManager.preferences.v1')&&response.request().method()==='PUT');
       await page.locator('input[aria-label="Card width"]').evaluate(input=>{input.value='140';input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}))});
-      await saveWidth;assert.equal(settings['manager:preferences'].cardSize,140);
-      const saveHeight=page.waitForResponse(response=>response.url().includes('/prefs/manager:preferences')&&response.request().method()==='PUT');
+      await saveWidth;assert.equal(accountSettings['nativeCharacterManager.preferences.v1'].cardSize,140);
+      const saveHeight=page.waitForResponse(response=>response.url().includes('/api/v1/settings/nativeCharacterManager.preferences.v1')&&response.request().method()==='PUT');
       await page.locator('input[aria-label="Folder height"]').evaluate(input=>{input.value='200';input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}))});
       await saveHeight;
+      await page.locator('.icm-settingshead button',{hasText:'Save settings'}).click();
+      await page.locator('.icm-settingshead button',{hasText:/^Saved$/}).waitFor();
       await page.locator('button[title="Back"]').click();
-      const newFolder=await page.locator('.icm-frow').first().evaluate(row=>({height:row.getBoundingClientRect().height,font:getComputedStyle(row.querySelector('.icm-fname')).fontSize}));
+      const newFolder=await page.locator('.icm-frow').first().evaluate(row=>({height:row.getBoundingClientRect().height,font:getComputedStyle(row.querySelector('.icm-fname')).fontSize,count:getComputedStyle(row.querySelector('.icm-count')).fontSize}));
+      assert.equal(newFolder.count,oldFolder.count,'folder count font stays fixed');
       assert.ok(newFolder.height>oldFolder.height*1.5);assert.equal(newFolder.font,oldFolder.font,'folder height does not enlarge its font');
       await page.locator('.icm-fname',{hasText:'Stories'}).click();
       await page.locator('select[title="Sort by"]').selectOption('recent');
       await page.waitForFunction(()=>document.querySelector('.icm-lrow')?.dataset.icmId==='b');
-      assert.equal(settings['manager:preferences'].sort,'recent');assert.equal(settings['manager:preferences'].direction,'desc');
+      assert.equal(accountSettings['nativeCharacterManager.preferences.v1'].sort,'recent');assert.equal(accountSettings['nativeCharacterManager.preferences.v1'].direction,'desc');
       assert.equal(await page.locator('.icm-tools input[type="range"]').count(),0,'card-width slider is only in settings');
       assert.equal(await page.locator('button[title="Filter by tag"]').isVisible(),false,'duplicate tag icon stays hidden');
       assert.equal(await page.locator('.icm-tools').evaluate(tools=>getComputedStyle(tools).flexWrap),'nowrap');
-      const savedPreferences=JSON.parse(JSON.stringify(settings['manager:preferences']));
-      settings['manager:library']={emptyFolders:['Saved folder'],assignments:{'extra-79':'Saved branch'},styles:{'saved folder':{color:'#aa88cc'}},collapsed:[],current:'',favourites:[],showAvatars:true};
-      const savedLibrary=JSON.parse(JSON.stringify(settings['manager:library']));
+      const savedPreferences=JSON.parse(JSON.stringify(accountSettings['nativeCharacterManager.preferences.v1']));
+      accountSettings['nativeCharacterManager.library.v1']={emptyFolders:['Saved folder'],assignments:{'extra-79':'Saved branch'},styles:{'saved folder':{color:'#aa88cc'}},collapsed:[],current:'',favourites:[],showAvatars:true};
+      const savedLibrary=JSON.parse(JSON.stringify(accountSettings['nativeCharacterManager.library.v1']));
+      settings={}; // Simulate the extension's private context changing during update.
       await page.evaluate(()=>window.remountManager());
       await page.locator('.icm-fname',{hasText:'Saved folder'}).waitFor();
       await page.locator('button[title="Panel settings"]').click();
       assert.equal(await page.locator('input[aria-label="Card width"]').inputValue(),String(savedPreferences.cardSize));
       assert.equal(await page.locator('input[aria-label="Folder height"]').inputValue(),String(savedPreferences.folderScale*100));
+      assert.equal(await page.locator('.icm-setrow').filter({hasText:'Columns'}).locator('select').inputValue(),'2');
+      assert.equal(await page.locator('.icm-setrow').filter({hasText:'Per page'}).locator('select').inputValue(),'50');
+      assert.equal(await page.locator('.icm-setrow').filter({hasText:'Names'}).locator('input[type="checkbox"]').isChecked(),false);
+      assert.equal(await page.getByRole('checkbox',{name:/^Tags /}).isChecked(),false);
+
       await page.locator('button[title="Back"]').click();
-      assert.deepEqual(settings['manager:preferences'],savedPreferences,'extension reload keeps every preference');
-      assert.deepEqual(settings['manager:library'],savedLibrary,'extension reload keeps folder artwork and assignments');
+      assert.deepEqual(accountSettings['nativeCharacterManager.preferences.v1'],savedPreferences,'extension reload keeps every preference');
+      assert.deepEqual(accountSettings['nativeCharacterManager.library.v1'],savedLibrary,'extension reload keeps folder artwork and assignments');
+      // Custom uploaded icons can shrink/grow while staying centered.
+      const savedRow=()=>page.locator('.icm-frow').filter({has:page.locator('.icm-fname',{hasText:/^Saved folder$/})});
+      await savedRow().locator('button[title="Icon and colour"]').click();
+      await page.locator('.icm-modal input[type="file"]').nth(1).setInputFiles({name:'icon.svg',mimeType:'image/svg+xml',buffer:Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#7799cc"/></svg>')});
+      await page.locator('.icm-modal button',{hasText:/^Change icon$/}).waitFor();
+      for(const size of [12,96]) {
+        await page.locator('input[aria-label="Folder icon size"]').evaluate((input,size)=>{input.value=String(size);input.dispatchEvent(new Event('input',{bubbles:true}))},size);
+        const preview=await page.locator('.icm-fpreview').evaluate(row=>{const icon=row.querySelector('.icm-ficon'),r=row.getBoundingClientRect(),i=icon.getBoundingClientRect();return{size:i.width,delta:Math.abs((r.top+r.height/2)-(i.top+i.height/2))}});
+        assert.equal(preview.size,size);assert.ok(preview.delta<=1,'preview icon remains vertically centered');
+      }
+      await page.locator('.icm-modal button',{hasText:/^Save$/}).click();
+      await savedRow().locator('.icm-ficon').waitFor();
+      const centered=await savedRow().evaluate(row=>{const r=row.getBoundingClientRect(),i=row.querySelector('.icm-ficon').getBoundingClientRect();return{size:i.width,delta:Math.abs((r.top+r.height/2)-(i.top+i.height/2))}});
+      assert.equal(centered.size,96);assert.ok(centered.delta<=1,'saved folder icon remains vertically centered');
+      await page.waitForFunction(()=>!document.querySelector('.ncm-save-status')?.textContent);
+      await page.evaluate(()=>window.remountManager());
+      await savedRow().locator('.icm-ficon').waitFor();
+      assert.equal(await savedRow().locator('.icm-ficon').evaluate(image=>image.getBoundingClientRect().width),96,'icon size survives reload');
+
 
       // The original root may be replaced by React when the tab remounts.
       await page.evaluate(()=>{const old=document.querySelector('#original');old.replaceWith(old.cloneNode(true));window.attachOriginal()});
@@ -188,17 +222,17 @@ const server = http.createServer(async (req, res) => {
       await page.waitForFunction(()=>document.querySelector('[data-icm-id="c"]')&&!document.querySelector('[data-icm-id="a"]'));
       assert.equal(await page.locator('[data-icm-id="a"]').count(),0,'a filed card leaves Unsorted');
       assert.equal(await page.locator('[data-icm-id="c"]').count(),1,'other unfiled cards remain');
-      const stableStore=JSON.parse(JSON.stringify(settings));
+      const stableStore=JSON.parse(JSON.stringify(accountSettings));
       const failedRead=await page.evaluate(async()=>{
-        const get=window.testCtx.settings.get;
-        window.testCtx.settings.get=()=>Promise.reject(Error('Fixture read failure'));
+        const get=window.fetch;
+        window.fetch=(url,opts)=>String(url).includes('/api/v1/settings/nativeCharacterManager.')?Promise.reject(Error('Fixture read failure')):get(url,opts);
         let message='';try{await window.remountManager()}catch(error){message=String(error)}
-        window.testCtx.settings.get=get;return message;
+        window.fetch=get;return message;
       });
       assert.match(failedRead,/could not be loaded/);
       assert.equal(await page.locator('.ncm-host').count(),0);
       assert.equal(await page.locator('#original-import').isVisible(),true,'failed loads leave the native browser usable');
-      assert.deepEqual(settings,stableStore,'failed reads never replace saved values with defaults');
+      assert.deepEqual(accountSettings,stableStore,'failed reads never replace saved values with defaults');
       await page.evaluate(()=>window.remountManager());
       await page.locator('.ncm-host').waitFor();
       await page.evaluate(()=>window.destroy());
@@ -206,7 +240,7 @@ const server = http.createServer(async (req, res) => {
       assert.equal(await page.locator('#original-import').isVisible(),true);
       assert.equal(await page.evaluate(()=>window.events.size),0);
       assert.deepEqual(errors,[]);
-      console.log(JSON.stringify({width,nativeTab:true,largeFolderGrid:true,largeFolderList:true,portraitsDuringResize:true,themeButtonAlignment:!!themeCss,recentNewestFirst:true,compactToolbar:true,cardWidthInSettings:true,settingsSurviveExtensionReload:true,strictSettingsKeys:true,folderFontStable:true,favouritesTab:true,nativeGroupsTab:true,editorInEveryView:true,originalTools:true,preferencesSaved:true,remount:true,noAutomaticWrites:true,moveToNoFolder:true,unsortedAfterReload:true,moveOutOfUnsorted:true,teardown:true}));
+      console.log(JSON.stringify({width,nativeTab:true,largeFolderGrid:true,largeFolderList:true,portraitsDuringResize:true,themeButtonAlignment:!!themeCss,recentNewestFirst:true,compactToolbar:true,cardWidthInSettings:true,settingsSurviveExtensionReload:true,strictSettingsKeys:true,folderFontStable:true,countFontStable:true,customIconSizing:true,iconVerticallyCentered:true,favouritesTab:true,nativeGroupsTab:true,editorInEveryView:true,originalTools:true,preferencesSaved:true,remount:true,noAutomaticWrites:true,moveToNoFolder:true,unsortedAfterReload:true,moveOutOfUnsorted:true,teardown:true}));
       await page.close();
     }
   } finally { await browser.close(); server.close(); }

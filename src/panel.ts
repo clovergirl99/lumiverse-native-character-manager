@@ -8,6 +8,9 @@ import {
   FACE_ZOOM_MAX,
   flatten,
   homeFolder,
+  folderIconSize,
+  ICON_SIZE_MIN,
+  ICON_SIZE_MAX,
   isInside,
   moveStyles,
   normalizePath,
@@ -115,7 +118,7 @@ export function mountPanel(
   saveSettings: (patch: Partial<PanelSettings>) => void,
   savePrefs: (patch: Partial<Prefs>) => void,
   initial: { settings?: unknown; prefs?: unknown },
-  actions: { openEditor: (id: string) => void | Promise<void> },
+  actions: { openEditor: (id: string) => void | Promise<void>; persistSettings: () => Promise<void> },
 ): PanelHost {
   const state: State = {
     settings: sanitizePanelSettings(initial.settings),
@@ -727,6 +730,7 @@ export function mountPanel(
   function folderRow(node: FolderNode): HTMLElement {
     const style = styleOf(state.settings.styles, node.path)
     const row = el('div', 'icm-frow')
+    row.style.setProperty('--icm-icon-size', `${folderIconSize(style.iconSize, state.prefs.folderScale)}px`)
     row.style.paddingLeft = `${Math.max(0, node.depth - 1) * 10}px`
     // The folder row and artwork scale independently of the folder-name font.
     const scale = clampScale(state.prefs.folderScale)
@@ -742,12 +746,13 @@ export function mountPanel(
       mark.loading = 'lazy'
       mark.addEventListener('error', () => mark.replaceWith(icon(ICONS.folder, 14)))
       open.appendChild(mark)
+    } else if (style.icon) {
+      open.appendChild(el('span', 'icm-fcustomicon', style.icon))
     } else {
       open.appendChild(icon(ICONS.folder, 14))
     }
     const name = el('span', 'icm-fname', node.name)
     if (style.color) name.style.color = style.color
-    if (style.icon) name.prepend(document.createTextNode(`${style.icon} `))
 
     // The banner sits behind the row. Focus and zoom are what make it useful:
     // a full character shot can be pushed up to the face instead of showing a
@@ -1293,6 +1298,16 @@ export function mountPanel(
       paint()
     })
     head.append(back, el('b', undefined, 'Panel settings'))
+    const saveAll = button('Save settings', 'icm-btn icm-primary')
+    saveAll.style.marginLeft = 'auto'
+    saveAll.addEventListener('click', async () => {
+      saveSettings({ ...state.settings }); savePrefs({ ...state.prefs })
+      saveAll.disabled = true; saveAll.textContent = 'Saving…'
+      try { await actions.persistSettings(); saveAll.textContent = 'Saved' }
+      catch { saveAll.textContent = 'Retry save' }
+      finally { saveAll.disabled = false }
+    })
+    head.appendChild(saveAll)
     root.appendChild(head)
 
     const body = el('div', 'icm-settings')
@@ -1685,6 +1700,7 @@ export function mountPanel(
       let chosenImage = current.image ?? ''
       let chosenOpacity = current.opacity ?? DEFAULT_FACE_OPACITY
       let chosenIconImage = current.iconImage ?? ''
+      let chosenIconSize = folderIconSize(current.iconSize, state.prefs.folderScale)
       let focusX = current.focusX ?? 0.5
       let focusY = current.focusY ?? 0.5
       let zoom = current.zoom ?? FACE_ZOOM_MIN
@@ -1717,7 +1733,7 @@ export function mountPanel(
       const glyph = el('span', 'icm-fpreviewicon', chosenIcon || '📁')
       const iconMark = el('img', 'icm-ficon') as HTMLImageElement
       iconMark.alt = ''
-      inner.append(glyph, el('span', 'icm-fpreviewname', leaf), el('span', 'icm-count', '12'))
+      inner.append(iconMark, glyph, el('span', 'icm-fpreviewname', leaf), el('span', 'icm-count', '12'))
       preview.append(face, inner)
       box.appendChild(preview)
 
@@ -1736,6 +1752,8 @@ export function mountPanel(
       }
 
       const paintPreview = (): void => {
+        preview.style.setProperty('--icm-icon-size', `${chosenIconSize}px`)
+        preview.style.minHeight = `${34 * state.prefs.folderScale}px`
         if (chosenImage) {
           faceImg.src = chosenImage
           face.style.display = ''
@@ -1903,6 +1921,18 @@ export function mountPanel(
       })
       iconRow.append(pickIcon, dropIcon, iconFile)
       box.appendChild(iconRow)
+      const iconSizeRow = el('div', 'icm-sliderrow')
+      const iconSizeLabel = el('span', 'icm-hint', `Icon size · ${chosenIconSize}px`)
+      const iconSizeInput = el('input') as HTMLInputElement
+      iconSizeInput.type = 'range'; iconSizeInput.min = String(ICON_SIZE_MIN); iconSizeInput.max = String(ICON_SIZE_MAX)
+      iconSizeInput.step = '1'; iconSizeInput.value = String(chosenIconSize)
+      iconSizeInput.setAttribute('aria-label', 'Folder icon size')
+      iconSizeInput.addEventListener('input', () => {
+        chosenIconSize = folderIconSize(Number(iconSizeInput.value))
+        iconSizeLabel.textContent = `Icon size · ${chosenIconSize}px`
+        paintPreview()
+      })
+      iconSizeRow.append(iconSizeLabel); box.append(iconSizeRow, iconSizeInput)
 
       // ---- the glyph ----
       box.appendChild(el('div', 'icm-mlabel', 'Or pick an icon'))
@@ -1965,6 +1995,7 @@ export function mountPanel(
           color: chosenColour,
           ...(chosenImage ? { image: chosenImage, opacity: chosenOpacity, focusX, focusY, zoom } : {}),
           ...(chosenIconImage ? { iconImage: chosenIconImage } : {}),
+          ...((chosenIcon || chosenIconImage) ? { iconSize: chosenIconSize } : {}),
         })
       })
       foot.appendChild(save)

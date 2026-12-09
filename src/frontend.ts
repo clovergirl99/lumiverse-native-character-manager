@@ -2,11 +2,11 @@ import { mountPanel, type PanelHost } from './panel'
 import { sanitizePanelSettings } from './folders'
 import { sanitizePrefs } from './prefs'
 import { PANEL_CSS } from './styles'
+import { createAccountSettings, type SettingsBucket } from './persistence'
 
-// Lumiverse requires extension-private keys in module:path form. Keep these
-// stable across releases; the manifest identifier supplies the outer namespace.
-const LIBRARY_KEY = 'manager:library'
-const PREFERENCES_KEY = 'manager:preferences'
+// Bucket labels map to stable account keys in persistence.ts.
+const LIBRARY_KEY = 'library'
+const PREFERENCES_KEY = 'preferences'
 
 const CSS = `
   [data-spindle-drawer-tab="characters"].ncm-mounted{display:flex!important;flex-direction:column;min-height:0}
@@ -38,7 +38,7 @@ const CSS = `
   .ncm-collections svg{width:13px;height:13px}
   .ncm-group-mode [data-ncm-original] [class*="_filterTabs_"]{display:none!important}
   .ncm-group-status:empty{display:none}
-  .ncm-save-status:empty{display:none}.ncm-save-status{padding:5px 10px;font-size:11px;color:var(--lumiverse-danger,#b33)}
+  .ncm-save-status:empty{display:none}.ncm-save-status{padding:5px 10px;font-size:11px;color:var(--lumiverse-text-dim)}.ncm-save-status[data-state="error"]{color:var(--lumiverse-danger,#b33)}
   /* One tools row; narrow drawers can scroll it without hiding controls. */
   .ncm-content .icm-tools{flex-wrap:nowrap!important;overflow-x:auto;overflow-y:hidden;max-width:100%;min-width:0;gap:4px;scrollbar-width:thin}
   .ncm-content .icm-tools>.icm-scope{flex:0 0 120px;max-width:120px;width:120px}
@@ -83,21 +83,28 @@ export async function setup(ctx: any): Promise<() => void> {
   const offStyle = ctx.dom.addStyle(PANEL_CSS + CSS)
   const mounts = new Map<HTMLElement, { host: PanelHost; wrapper: HTMLElement; original: HTMLElement; destroy: () => void }>()
   const warn = (error: unknown) => console.warn('[native_character_manager]', error)
+  const accountSettings = createAccountSettings(ctx.settings)
   const saveErrors = new Map<string, string>()
+  let pendingSaves = 0
   const updateSaveStatus = () => {
-    const message = saveErrors.size ? 'Settings could not be saved: ' + [...saveErrors.values()].join('; ') : ''
-    for (const mount of mounts.values()) mount.wrapper.querySelector('.ncm-save-status')!.textContent = message
+    const message = saveErrors.size ? 'Settings could not be saved: ' + [...saveErrors.values()].join('; ') : pendingSaves ? 'Saving settings…' : ''
+    for (const mount of mounts.values()) {
+      const status = mount.wrapper.querySelector<HTMLElement>('.ncm-save-status')!
+      status.textContent = message; status.dataset.state = saveErrors.size ? 'error' : 'pending'
+      status.setAttribute('role', saveErrors.size ? 'alert' : 'status')
+    }
   }
-  const save = (key: string, value: unknown) => {
+  const save = (key: SettingsBucket, value: unknown) => {
     const snapshot = structuredClone(value)
-    pendingWrite = pendingWrite.catch(warn).then(() => ctx.settings.set(key, snapshot)).then(() => {
+    pendingSaves += 1; updateSaveStatus()
+    pendingWrite = pendingWrite.catch(warn).then(() => accountSettings.save(key, snapshot)).then(() => {
       saveErrors.delete(key); updateSaveStatus()
     }).catch((error: unknown) => {
-      warn(error); saveErrors.set(key, String(error)); updateSaveStatus()
-    })
+      warn(error); saveErrors.set(key, String(error))
+    }).finally(() => { pendingSaves -= 1; updateSaveStatus() })
   }
   try {
-    const stored = await Promise.all([ctx.settings.get(LIBRARY_KEY), ctx.settings.get(PREFERENCES_KEY)])
+    const stored = await Promise.all([accountSettings.load(LIBRARY_KEY), accountSettings.load(PREFERENCES_KEY)])
     settings = sanitizePanelSettings(stored[0]); prefs = sanitizePrefs(stored[1])
   } catch (error) {
     offStyle()
@@ -124,7 +131,10 @@ export async function setup(ctx: any): Promise<() => void> {
         settings = sanitizePanelSettings({ ...settings, ...patch }); save(LIBRARY_KEY, settings)
       }, patch => {
         prefs = sanitizePrefs({ ...prefs, ...patch }); save(PREFERENCES_KEY, prefs)
-      }, { settings, prefs }, { openEditor })
+      }, { settings, prefs }, { openEditor, persistSettings: async () => {
+        await pendingWrite
+        if (saveErrors.size) throw new Error([...saveErrors.values()].join('; '))
+      } })
       wrapper.querySelector('.ncm-content')!.appendChild(host.root)
       original.setAttribute('data-ncm-original', '')
       root.classList.add('ncm-mounted')

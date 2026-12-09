@@ -10,6 +10,7 @@ import {
   depthOf,
   findNode,
   flatten,
+  folderIconSize,
   hiddenByCollapse,
   isInside,
   joinPath,
@@ -30,6 +31,12 @@ import { test, expect } from 'bun:test'
 import { matches as matchesFolder } from '../src/prefs'
 function check(name: string, ok: boolean): void { test(name, () => { expect(ok).toBe(true) }) }
 function eq(name: string, got: unknown, want: unknown): void { test(name, () => { expect(got).toEqual(want) }) }
+
+eq('custom icon sizes are independent of folder height', folderIconSize(48, 3), 48)
+eq('legacy icons retain their scaled default until resized', folderIconSize(undefined, 2), 40)
+eq('custom icon sizes are bounded', [folderIconSize(0), folderIconSize(999)], [12,128])
+eq('saved glyph size survives normalization', sanitizePanelSettings({styles:{folder:{icon:'X',iconSize:64}}}).styles.folder.iconSize,64)
+eq('saved uploaded icon size survives a style update', setStyle({},'Folder',{iconImage:'data:image/png;base64,eA==',iconSize:44}).folder.iconSize,44)
 
 for (const folder of ['', '   ', 'Unsorted', 'unsorted']) {
   eq(`Unsorted shows stored folder ${JSON.stringify(folder)}`, matchesFolder(

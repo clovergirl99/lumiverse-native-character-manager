@@ -4,6 +4,14 @@ Ikarus-style organization **inside Lumiverse's existing Characters tab**, with r
 
 Based on [IkarusV's Character Manager v2.6.1](https://github.com/IkarusV/Ikarus-char-manager-Lumiverse-ext-/tree/6da6ef8459f28d5b810c836bb1706ae2e7dbdbfe), used under the MIT license. This is an independent adaptation, not an official Ikarus release.
 
+## v1.2.0 — custom icon sizing and verified settings saves
+
+In a folder's **Icon and colour** dialog, **Icon size** adjusts uploaded/custom icons from 12 to 128px, with a live preview. Icons stay vertically centered, and their size survives reloads. Folder names and card-count text keep fixed font sizes when folder height changes.
+
+The persistence path now writes directly to authenticated, account-level settings using stable keys, then reads each write back to confirm it was retained. Existing extension-private settings are migrated when available. The settings header has **Save settings**, changing to **Saved** only after both layout preferences and folder metadata are confirmed. Autosave shows a pending message until confirmation; failures remain visible.
+
+Change any layout controls, click **Save settings**, and wait for **Saved** before updating or closing. Validation includes columns, per-page count, folder height, card width, name/tag visibility, a fresh extension context, and custom icon dimensions/centering across reloads. The earlier v1.1.2 bridge-key change alone did not solve the reported app behavior; this release uses a verified durable account-setting path.
+
 ## v1.1.3 — aligned portrait controls
 
 Default Edit and Move buttons share a 30px circular shape, left alignment, and 8px vertical spacing. Both use visible white SVG strokes. Angel.OS can continue applying its own native titlebar treatment. Includes the v1.1.2 persistence fix below.
@@ -72,7 +80,7 @@ bun run build
 bun test
 ```
 
-The folder/filter/sorting suite contains 90 tests. The browser check exercises the compiled frontend at phone and desktop sizes, native editor IDs, all three views, the Original view switch, settings, and cleanup:
+The folder/filter/sorting suite contains 99 tests. The browser check exercises the compiled frontend at phone and desktop sizes, native editor IDs, all three views, the Original view switch, settings, and cleanup:
 
 ```sh
 npm install

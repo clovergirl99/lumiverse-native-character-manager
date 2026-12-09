@@ -1,4 +1,11 @@
 // src/folders.ts
+var ICON_SIZE_MIN = 12;
+var ICON_SIZE_MAX = 128;
+function folderIconSize(value, scale = 1) {
+  const legacy = 20 * (Number.isFinite(scale) ? Math.min(3, Math.max(0.9, scale)) : 1);
+  const size = typeof value === "number" && Number.isFinite(value) ? value : legacy;
+  return Math.round(Math.min(ICON_SIZE_MAX, Math.max(ICON_SIZE_MIN, size)));
+}
 var DEFAULT_FACE_OPACITY = 0.35;
 var FACE_OPACITY_MIN = 0.05;
 var FACE_OPACITY_MAX = 1;
@@ -139,7 +146,8 @@ function setStyle(styles, path, style) {
       ...icon ? { icon } : {},
       ...color ? { color } : {},
       ...image ? { image, opacity, focusX, focusY, zoom } : {},
-      ...iconImage ? { iconImage } : {}
+      ...iconImage ? { iconImage } : {},
+      ...(icon || iconImage) && typeof style.iconSize === "number" && Number.isFinite(style.iconSize) ? { iconSize: folderIconSize(style.iconSize) } : {}
     };
   }
   return next;
@@ -200,7 +208,8 @@ function sanitizePanelSettings(raw) {
           ...icon ? { icon } : {},
           ...color ? { color } : {},
           ...image ? { image, opacity, focusX: fraction(record.focusX, 0.5), focusY: fraction(record.focusY, 0.5), zoom } : {},
-          ...iconImage ? { iconImage } : {}
+          ...iconImage ? { iconImage } : {},
+          ...(icon || iconImage) && typeof record.iconSize === "number" && Number.isFinite(record.iconSize) ? { iconSize: folderIconSize(record.iconSize) } : {}
         };
       }
     }
@@ -1075,6 +1084,7 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
   function folderRow(node) {
     const style = styleOf(state.settings.styles, node.path);
     const row = el("div", "icm-frow");
+    row.style.setProperty("--icm-icon-size", `${folderIconSize(style.iconSize, state.prefs.folderScale)}px`);
     row.style.paddingLeft = `${Math.max(0, node.depth - 1) * 10}px`;
     const scale = clampScale(state.prefs.folderScale);
     row.style.setProperty("--icm-fs", String(scale));
@@ -1086,14 +1096,14 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       mark.loading = "lazy";
       mark.addEventListener("error", () => mark.replaceWith(icon(ICONS.folder, 14)));
       open.appendChild(mark);
+    } else if (style.icon) {
+      open.appendChild(el("span", "icm-fcustomicon", style.icon));
     } else {
       open.appendChild(icon(ICONS.folder, 14));
     }
     const name = el("span", "icm-fname", node.name);
     if (style.color)
       name.style.color = style.color;
-    if (style.icon)
-      name.prepend(document.createTextNode(`${style.icon} `));
     const face = style.image ? imageFace(style) : null;
     if (face)
       row.appendChild(face);
@@ -1601,6 +1611,23 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       paint();
     });
     head.append(back, el("b", undefined, "Panel settings"));
+    const saveAll = button("Save settings", "icm-btn icm-primary");
+    saveAll.style.marginLeft = "auto";
+    saveAll.addEventListener("click", async () => {
+      saveSettings({ ...state.settings });
+      savePrefs({ ...state.prefs });
+      saveAll.disabled = true;
+      saveAll.textContent = "Saving…";
+      try {
+        await actions.persistSettings();
+        saveAll.textContent = "Saved";
+      } catch {
+        saveAll.textContent = "Retry save";
+      } finally {
+        saveAll.disabled = false;
+      }
+    });
+    head.appendChild(saveAll);
     root.appendChild(head);
     const body = el("div", "icm-settings");
     const group = (title, ...rows) => {
@@ -1922,6 +1949,7 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       let chosenImage = current.image ?? "";
       let chosenOpacity = current.opacity ?? DEFAULT_FACE_OPACITY;
       let chosenIconImage = current.iconImage ?? "";
+      let chosenIconSize = folderIconSize(current.iconSize, state.prefs.folderScale);
       let focusX = current.focusX ?? 0.5;
       let focusY = current.focusY ?? 0.5;
       let zoom = current.zoom ?? FACE_ZOOM_MIN;
@@ -1943,7 +1971,7 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       const glyph = el("span", "icm-fpreviewicon", chosenIcon || "\uD83D\uDCC1");
       const iconMark = el("img", "icm-ficon");
       iconMark.alt = "";
-      inner.append(glyph, el("span", "icm-fpreviewname", leaf), el("span", "icm-count", "12"));
+      inner.append(iconMark, glyph, el("span", "icm-fpreviewname", leaf), el("span", "icm-count", "12"));
       preview.append(face, inner);
       box.appendChild(preview);
       const paintCrop = () => {
@@ -1961,6 +1989,8 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
         crossY.style.left = `${x}%`;
       };
       const paintPreview = () => {
+        preview.style.setProperty("--icm-icon-size", `${chosenIconSize}px`);
+        preview.style.minHeight = `${34 * state.prefs.folderScale}px`;
         if (chosenImage) {
           faceImg.src = chosenImage;
           face.style.display = "";
@@ -2119,6 +2149,22 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       });
       iconRow.append(pickIcon, dropIcon, iconFile);
       box.appendChild(iconRow);
+      const iconSizeRow = el("div", "icm-sliderrow");
+      const iconSizeLabel = el("span", "icm-hint", `Icon size · ${chosenIconSize}px`);
+      const iconSizeInput = el("input");
+      iconSizeInput.type = "range";
+      iconSizeInput.min = String(ICON_SIZE_MIN);
+      iconSizeInput.max = String(ICON_SIZE_MAX);
+      iconSizeInput.step = "1";
+      iconSizeInput.value = String(chosenIconSize);
+      iconSizeInput.setAttribute("aria-label", "Folder icon size");
+      iconSizeInput.addEventListener("input", () => {
+        chosenIconSize = folderIconSize(Number(iconSizeInput.value));
+        iconSizeLabel.textContent = `Icon size · ${chosenIconSize}px`;
+        paintPreview();
+      });
+      iconSizeRow.append(iconSizeLabel);
+      box.append(iconSizeRow, iconSizeInput);
       box.appendChild(el("div", "icm-mlabel", "Or pick an icon"));
       const grid = el("div", "icm-glyphgrid");
       const choices = ["\uD83D\uDCC1", "\uD83D\uDCC2", "\uD83C\uDFAC", "\uD83C\uDFAE", "\uD83D\uDCFA", "\uD83C\uDFA8", "\uD83D\uDCDA", "\uD83D\uDC64", "\uD83D\uDCAC", "⭐", "❤️", "\uD83D\uDD25", "\uD83C\uDF19", "\uD83E\uDDDA", "\uD83D\uDDE1️", "\uD83C\uDFF0", "\uD83C\uDF38", "\uD83C\uDFA7", "\uD83E\uDDEA", "\uD83C\uDF0D", "\uD83D\uDC80", "✨"];
@@ -2177,7 +2223,8 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
           icon: chosenIcon,
           color: chosenColour,
           ...chosenImage ? { image: chosenImage, opacity: chosenOpacity, focusX, focusY, zoom } : {},
-          ...chosenIconImage ? { iconImage: chosenIconImage } : {}
+          ...chosenIconImage ? { iconImage: chosenIconImage } : {},
+          ...chosenIcon || chosenIconImage ? { iconSize: chosenIconSize } : {}
         });
       });
       foot.appendChild(save);
@@ -2617,8 +2664,9 @@ var PANEL_CSS = `
 .icm-frow > .icm-fopen, .icm-frow > .icm-facts { position: relative; }
 .icm-fopen { flex: 1; min-width: 0; display: flex; align-items: center; gap: calc(8px * var(--icm-fs)); padding: calc(7px * var(--icm-fs)) 8px; font: inherit; font-size: 13px; text-align: left; cursor: pointer; color: inherit; background: none; border: 0; }
 .icm-fopen svg { color: var(--lumiverse-text-muted,#999); flex: 0 0 auto; width: calc(14px * var(--icm-fs)); height: calc(14px * var(--icm-fs)); }
-.icm-ficon { width: calc(20px * var(--icm-fs)); height: calc(20px * var(--icm-fs)); flex: 0 0 auto; border-radius: 4px; object-fit: cover; }
-.icm-count { font-size: calc(11px * var(--icm-fs)); }
+.icm-ficon {display:block;align-self:center;width:var(--icm-icon-size,20px);height:var(--icm-icon-size,20px);flex:0 0 auto;margin-block:0;border-radius:4px;object-fit:contain;}
+.icm-fcustomicon,.icm-fpreviewicon{display:inline-flex;align-items:center;justify-content:center;align-self:center;flex:0 0 auto;width:var(--icm-icon-size,20px);height:var(--icm-icon-size,20px);font-size:var(--icm-icon-size,20px);line-height:1;}
+.icm-count { font-size:11px; }
 .icm-fname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .icm-facts { display: flex; gap: 1px; padding-right: 4px; opacity: 0; }
 .icm-frow:hover .icm-facts { opacity: 1; }
@@ -2712,7 +2760,7 @@ var PANEL_CSS = `
 .icm-logorow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .icm-sliderrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .icm-modal input[type="range"] { width: 100%; accent-color: var(--lumiverse-primary); }
-.icm-fpreviewicon { font-size: 20px; }
+
 .icm-fpreviewname { font-weight: 600; }
 .icm-glyphgrid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
 .icm-glyph { display: flex; align-items: center; justify-content: center; aspect-ratio: 1; padding: 0; font-size: 17px; cursor: pointer; background: var(--lumiverse-fill); border: 1px solid transparent; border-radius: 6px; }
@@ -2741,9 +2789,63 @@ var PANEL_CSS = `
 .icm.icm-freezing .icm-card { content-visibility: hidden; }
 `;
 
+// src/persistence.ts
+var ACCOUNT_KEYS = {
+  library: "nativeCharacterManager.library.v1",
+  preferences: "nativeCharacterManager.preferences.v1"
+};
+function objectValue(value) {
+  if (value == null)
+    return;
+  if (typeof value === "string")
+    value = JSON.parse(value);
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new Error("Saved settings are not an object");
+  return value;
+}
+var canonical = (value) => Array.isArray(value) ? value.map(canonical) : value && typeof value === "object" ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonical(value[key])])) : value;
+function createAccountSettings(legacy, request = fetch) {
+  const url = (bucket) => "/api/v1/settings/" + encodeURIComponent(ACCOUNT_KEYS[bucket]);
+  const read = async (bucket) => {
+    const response = await request(url(bucket), { credentials: "same-origin", cache: "no-store" });
+    if (response.status === 404)
+      return;
+    if (!response.ok)
+      throw new Error(`Loading settings failed (${response.status})`);
+    const row = await response.json();
+    return objectValue(row.value);
+  };
+  const save = async (bucket, value) => {
+    const snapshot = structuredClone(value);
+    const response = await request(url(bucket), {
+      method: "PUT",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ value: snapshot })
+    });
+    if (!response.ok)
+      throw new Error(`Saving settings failed (${response.status})`);
+    const confirmed = await read(bucket);
+    if (JSON.stringify(canonical(confirmed)) !== JSON.stringify(canonical(snapshot)))
+      throw new Error("The server did not retain the saved settings");
+  };
+  return {
+    save,
+    async load(bucket) {
+      const value = await read(bucket);
+      if (value !== undefined)
+        return value;
+      const prior = objectValue(await legacy.get("manager:" + bucket));
+      if (prior !== undefined)
+        await save(bucket, prior);
+      return prior;
+    }
+  };
+}
+
 // src/frontend.ts
-var LIBRARY_KEY = "manager:library";
-var PREFERENCES_KEY = "manager:preferences";
+var LIBRARY_KEY = "library";
+var PREFERENCES_KEY = "preferences";
 var CSS = `
   [data-spindle-drawer-tab="characters"].ncm-mounted{display:flex!important;flex-direction:column;min-height:0}
   .ncm-mounted:not(.ncm-original-mode)>[data-ncm-original]{display:none!important}
@@ -2774,7 +2876,7 @@ var CSS = `
   .ncm-collections svg{width:13px;height:13px}
   .ncm-group-mode [data-ncm-original] [class*="_filterTabs_"]{display:none!important}
   .ncm-group-status:empty{display:none}
-  .ncm-save-status:empty{display:none}.ncm-save-status{padding:5px 10px;font-size:11px;color:var(--lumiverse-danger,#b33)}
+  .ncm-save-status:empty{display:none}.ncm-save-status{padding:5px 10px;font-size:11px;color:var(--lumiverse-text-dim)}.ncm-save-status[data-state="error"]{color:var(--lumiverse-danger,#b33)}
   /* One tools row; narrow drawers can scroll it without hiding controls. */
   .ncm-content .icm-tools{flex-wrap:nowrap!important;overflow-x:auto;overflow-y:hidden;max-width:100%;min-width:0;gap:4px;scrollbar-width:thin}
   .ncm-content .icm-tools>.icm-scope{flex:0 0 120px;max-width:120px;width:120px}
@@ -2817,25 +2919,35 @@ async function setup(ctx) {
   const offStyle = ctx.dom.addStyle(PANEL_CSS + CSS);
   const mounts = new Map;
   const warn = (error) => console.warn("[native_character_manager]", error);
+  const accountSettings = createAccountSettings(ctx.settings);
   const saveErrors = new Map;
+  let pendingSaves = 0;
   const updateSaveStatus = () => {
-    const message = saveErrors.size ? "Settings could not be saved: " + [...saveErrors.values()].join("; ") : "";
-    for (const mount of mounts.values())
-      mount.wrapper.querySelector(".ncm-save-status").textContent = message;
+    const message = saveErrors.size ? "Settings could not be saved: " + [...saveErrors.values()].join("; ") : pendingSaves ? "Saving settings…" : "";
+    for (const mount of mounts.values()) {
+      const status = mount.wrapper.querySelector(".ncm-save-status");
+      status.textContent = message;
+      status.dataset.state = saveErrors.size ? "error" : "pending";
+      status.setAttribute("role", saveErrors.size ? "alert" : "status");
+    }
   };
   const save = (key, value) => {
     const snapshot = structuredClone(value);
-    pendingWrite = pendingWrite.catch(warn).then(() => ctx.settings.set(key, snapshot)).then(() => {
+    pendingSaves += 1;
+    updateSaveStatus();
+    pendingWrite = pendingWrite.catch(warn).then(() => accountSettings.save(key, snapshot)).then(() => {
       saveErrors.delete(key);
       updateSaveStatus();
     }).catch((error) => {
       warn(error);
       saveErrors.set(key, String(error));
+    }).finally(() => {
+      pendingSaves -= 1;
       updateSaveStatus();
     });
   };
   try {
-    const stored = await Promise.all([ctx.settings.get(LIBRARY_KEY), ctx.settings.get(PREFERENCES_KEY)]);
+    const stored = await Promise.all([accountSettings.load(LIBRARY_KEY), accountSettings.load(PREFERENCES_KEY)]);
     settings = sanitizePanelSettings(stored[0]);
     prefs = sanitizePrefs(stored[1]);
   } catch (error) {
@@ -2873,7 +2985,11 @@ async function setup(ctx) {
       }, (patch) => {
         prefs = sanitizePrefs({ ...prefs, ...patch });
         save(PREFERENCES_KEY, prefs);
-      }, { settings, prefs }, { openEditor });
+      }, { settings, prefs }, { openEditor, persistSettings: async () => {
+        await pendingWrite;
+        if (saveErrors.size)
+          throw new Error([...saveErrors.values()].join("; "));
+      } });
       wrapper.querySelector(".ncm-content").appendChild(host.root);
       original.setAttribute("data-ncm-original", "");
       root.classList.add("ncm-mounted");

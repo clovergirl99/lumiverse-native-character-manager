@@ -80,8 +80,9 @@ export const PANEL_CSS = `
 .icm-frow > .icm-fopen, .icm-frow > .icm-facts { position: relative; }
 .icm-fopen { flex: 1; min-width: 0; display: flex; align-items: center; gap: calc(8px * var(--icm-fs)); padding: calc(7px * var(--icm-fs)) 8px; font: inherit; font-size: 13px; text-align: left; cursor: pointer; color: inherit; background: none; border: 0; }
 .icm-fopen svg { color: var(--lumiverse-text-muted,#999); flex: 0 0 auto; width: calc(14px * var(--icm-fs)); height: calc(14px * var(--icm-fs)); }
-.icm-ficon { width: calc(20px * var(--icm-fs)); height: calc(20px * var(--icm-fs)); flex: 0 0 auto; border-radius: 4px; object-fit: cover; }
-.icm-count { font-size: calc(11px * var(--icm-fs)); }
+.icm-ficon {display:block;align-self:center;width:var(--icm-icon-size,20px);height:var(--icm-icon-size,20px);flex:0 0 auto;margin-block:0;border-radius:4px;object-fit:contain;}
+.icm-fcustomicon,.icm-fpreviewicon{display:inline-flex;align-items:center;justify-content:center;align-self:center;flex:0 0 auto;width:var(--icm-icon-size,20px);height:var(--icm-icon-size,20px);font-size:var(--icm-icon-size,20px);line-height:1;}
+.icm-count { font-size:11px; }
 .icm-fname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .icm-facts { display: flex; gap: 1px; padding-right: 4px; opacity: 0; }
 .icm-frow:hover .icm-facts { opacity: 1; }
@@ -175,7 +176,7 @@ export const PANEL_CSS = `
 .icm-logorow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .icm-sliderrow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .icm-modal input[type="range"] { width: 100%; accent-color: var(--lumiverse-primary); }
-.icm-fpreviewicon { font-size: 20px; }
+
 .icm-fpreviewname { font-weight: 600; }
 .icm-glyphgrid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 4px; }
 .icm-glyph { display: flex; align-items: center; justify-content: center; aspect-ratio: 1; padding: 0; font-size: 17px; cursor: pointer; background: var(--lumiverse-fill); border: 1px solid transparent; border-radius: 6px; }

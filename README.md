@@ -4,6 +4,10 @@ Ikarus-style organization **inside Lumiverse's existing Characters tab**, with r
 
 Based on [IkarusV's Character Manager v2.6.1](https://github.com/IkarusV/Ikarus-char-manager-Lumiverse-ext-/tree/6da6ef8459f28d5b810c836bb1706ae2e7dbdbfe), used under the MIT license. This is an independent adaptation, not an official Ikarus release.
 
+## v1.0.1 — large-folder and theme fixes
+
+Grid and list rows keep their natural card/portrait heights instead of compressing large folders into status-bar stripes. List rows no longer flex-shrink to fit the viewport. Cards remain rendered while the sidebar width is locked during resizing. Edit and Favourite buttons now share the portrait wrapper expected by native character themes; the other controls are no longer mistaken for lazy-image divs. Browser tag-list chips use one theme color, with outlines and strikethrough marking include/exclude filters; category colors in Shared Tag Picker settings remain saved.
+
 ## Install
 
 In Lumiverse, open **Extensions → Add Extension → Install from Source** and paste:
@@ -49,7 +53,7 @@ npm install
 npm run test:browser
 ```
 
-Set `CHROME_PATH` if Chrome is installed in a different location. Integration was also checked with Shared Tag Picker v2.5.0 and the supplied full Angel.OS Light/landscape-list theme. Browser checks use a local host fixture, not your live library.
+Set `CHROME_PATH` if Chrome is installed in a different location. Set `THEME_CSS` to a local stylesheet file to also check themed titlebar button alignment. The browser fixture includes a large folder to verify card heights, portrait visibility, scrolling, and resize behavior. Integration was also checked with Shared Tag Picker v2.5.0 and the supplied full Angel.OS Light/landscape-list theme. Browser checks use a local host fixture, not your live library.
 
 ## License
 

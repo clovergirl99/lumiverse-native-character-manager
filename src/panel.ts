@@ -897,7 +897,10 @@ export function mountPanel(
     node.appendChild(thumb)
 
     // Hover controls: the actions people actually use, always in the same corner.
-    const tools = el('div', 'icm-ctools')
+    // Theme rules reserve direct image-wrapper divs for lazy image sizing.
+    // A span keeps the tools out of that rule, while Edit/Favourite live
+    // directly in the portrait so native titlebar button styling can reach them.
+    const tools = el('span', 'icm-ctools')
     const pick = button('', 'icm-mini')
     pick.appendChild(icon(ICONS.move, 13))
     pick.title = 'Move to a folder'
@@ -913,14 +916,15 @@ export function mountPanel(
       if (!state.batch) state.batch = true
       toggleSelect(character.id)
     })
-    tools.append(editButton(character), select, pick)
+    tools.append(select, pick)
+    thumb.appendChild(editButton(character))
     thumb.appendChild(tools)
     if (state.batch || state.selection.has(character.id)) node.appendChild(el('span', 'icm-tick', state.selection.has(character.id) ? '✓' : ''))
-    if (state.favourites.has(character.id)) node.appendChild(favStar(character, true))
+    if (state.favourites.has(character.id)) thumb.appendChild(favStar(character, true))
     else if (!state.batch) {
       const star = favStar(character, false)
       star.classList.add('icm-star-soft')
-      node.appendChild(star)
+      thumb.appendChild(star)
     }
 
     const cardInfo = el('div', 'ncm-card-info _info_ncm')

@@ -1239,7 +1239,7 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       showCardMenu(character, event.clientX, event.clientY);
     });
     node.appendChild(thumb);
-    const tools = el("div", "icm-ctools");
+    const tools = el("span", "icm-ctools");
     const pick = button("", "icm-mini");
     pick.appendChild(icon(ICONS.move, 13));
     pick.title = "Move to a folder";
@@ -1256,16 +1256,17 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
         state.batch = true;
       toggleSelect(character.id);
     });
-    tools.append(editButton(character), select, pick);
+    tools.append(select, pick);
+    thumb.appendChild(editButton(character));
     thumb.appendChild(tools);
     if (state.batch || state.selection.has(character.id))
       node.appendChild(el("span", "icm-tick", state.selection.has(character.id) ? "✓" : ""));
     if (state.favourites.has(character.id))
-      node.appendChild(favStar(character, true));
+      thumb.appendChild(favStar(character, true));
     else if (!state.batch) {
       const star = favStar(character, false);
       star.classList.add("icm-star-soft");
-      node.appendChild(star);
+      thumb.appendChild(star);
     }
     const cardInfo = el("div", "ncm-card-info _info_ncm");
     if (state.prefs.showNames)
@@ -2771,6 +2772,23 @@ var CSS = `
   .icm .ncm-creator>.icm-lmeta{display:inline-flex;margin-left:6px;vertical-align:middle}
   .icm .ncm-list-actions{display:flex;gap:4px;align-items:center;flex:0 0 auto}
   .icm .ncm-edit{display:inline-flex;align-items:center;justify-content:center;opacity:1;flex:0 0 auto;cursor:pointer}
+  .icm .icm-thumb>.ncm-edit{position:absolute;top:3px;right:29px}
+  /* Natural row heights are required for theme grids with many cards. The
+     original virtualizer's sizing/containment assumptions do not apply here. */
+  .ncm-content .icm-grid{grid-auto-rows:max-content!important;align-items:start!important;contain:none!important}
+  .ncm-content .icm-card{content-visibility:visible!important;contain:none!important;contain-intrinsic-size:none!important;align-self:start!important}
+  .ncm-content .icm-lrow{flex:0 0 auto!important}
+  /* Keep category colors stored in Shared Tag Picker; use one palette for the
+     browser's filter chips. Filter states use outlines/strikethrough instead. */
+  .ncm-mounted .stp-library .stp-filter-tag{
+    --stp-tag-color:var(--lumiverse-primary)!important;
+    background:var(--faye-tb-char,var(--lumiverse-primary-020,var(--lumiverse-bg-elevated)))!important;
+    border-color:var(--faye-periwinkle-light,var(--lumiverse-border))!important;
+    color:var(--faye-text,var(--lumiverse-text))!important;
+    -webkit-text-fill-color:var(--faye-text,var(--lumiverse-text))!important;
+  }
+  .ncm-mounted .stp-library .stp-filter-tag[data-state="include"]{box-shadow:inset 0 0 0 1px var(--lumiverse-primary);font-weight:700}
+  .ncm-mounted .stp-library .stp-filter-tag[data-state="exclude"]{border-style:dashed!important;text-decoration:line-through!important}
   .icm .icm-cmeta:has([data-stp-replaced-tag]):not(:has(.icm-lsub)):not(:has(.icm-pill:not([data-stp-replaced-tag]))){display:none}
   @media(hover:none){.icm .icm-ctools,.icm .icm-card .icm-star{opacity:1}}
 `;

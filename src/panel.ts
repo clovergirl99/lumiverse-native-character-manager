@@ -2095,7 +2095,7 @@ export function mountPanel(
       confirm: 'Rename',
     })
     if (raw === null) return
-    const target = normalizePath(String(raw).trim())
+    const target = normalizePath(raw.value.trim())
     if (!target || pathKey(target) === pathKey(path)) return
     if (isInside(target, path)) {
       state.error = 'A folder cannot be moved inside itself.'

@@ -286,6 +286,21 @@ const server = http.createServer(async (req, res) => {
       accountSettings['nativeCharacterManager.library.v1']=originalLibrary;
       await page.evaluate(()=>window.remountManager());
 
+      // Rename uses the dialog text, not its {value,checked} result object.
+      for(const [from,to] of [['Saved folder','Renamed folder'],['Renamed folder','Saved folder']]){
+        await page.locator('.icm-frow').filter({has:page.locator('.icm-fname',{hasText:new RegExp('^'+from+'$')})}).locator('button[title="Rename or move this branch"]').click();
+        await page.locator('.icm-modal input[type="text"],.icm-modal input:not([type])').first().fill(to);
+        await page.locator('.icm-modal button',{hasText:/^Rename$/}).click();
+        await page.locator('.icm-crumb',{hasText:new RegExp('^'+to+'$')}).waitFor();
+        await page.waitForFunction(()=>!document.querySelector('.ncm-save-status')?.textContent);
+        assert.ok(accountSettings['nativeCharacterManager.library.v1'].emptyFolders.includes(to),'typed folder name is saved');
+        assert.equal(accountSettings['nativeCharacterManager.library.v1'].styles[to.toLowerCase()].iconSize,96,'folder artwork follows rename');
+        assert.ok(!JSON.stringify(accountSettings['nativeCharacterManager.library.v1']).includes('[object Object]'),'dialog object never becomes a path');
+        await page.locator('.icm-crumb',{hasText:/^All$/}).click();
+      }
+      await page.evaluate(()=>window.remountManager());
+      await savedRow().locator('.icm-ficon').waitFor();
+
       // The original root may be replaced by React when the tab remounts.
       await page.evaluate(()=>{const old=document.querySelector('#original');old.replaceWith(old.cloneNode(true));window.attachOriginal()});
       await page.waitForFunction(()=>document.querySelectorAll('.ncm-host').length===1);
@@ -330,7 +345,7 @@ const server = http.createServer(async (req, res) => {
       assert.equal(await page.locator('#original-import').isVisible(),true);
       assert.equal(await page.evaluate(()=>window.events.size),0);
       assert.deepEqual(errors,[]);
-      console.log(JSON.stringify({width,nativeTab:true,largeFolderGrid:true,largeFolderList:true,portraitsDuringResize:true,themeButtonAlignment:!!themeCss,recentNewestFirst:true,compactToolbar:true,cardWidthInSettings:true,settingsSurviveExtensionReload:true,strictSettingsKeys:true,folderFontStable:true,countFontStable:true,breadcrumbPlus:true,perFolderSubtreeVisibility:true,bannerDrag:true,mobileCompactRows:true,customIconSizing:true,iconVerticallyCentered:true,favouritesTab:true,nativeGroupsTab:true,editorInEveryView:true,originalTools:true,preferencesSaved:true,remount:true,noAutomaticWrites:true,moveToNoFolder:true,unsortedAfterReload:true,moveOutOfUnsorted:true,teardown:true}));
+      console.log(JSON.stringify({width,nativeTab:true,largeFolderGrid:true,largeFolderList:true,portraitsDuringResize:true,themeButtonAlignment:!!themeCss,recentNewestFirst:true,compactToolbar:true,cardWidthInSettings:true,settingsSurviveExtensionReload:true,strictSettingsKeys:true,folderFontStable:true,countFontStable:true,folderRename:true,breadcrumbPlus:true,perFolderSubtreeVisibility:true,bannerDrag:true,mobileCompactRows:true,customIconSizing:true,iconVerticallyCentered:true,favouritesTab:true,nativeGroupsTab:true,editorInEveryView:true,originalTools:true,preferencesSaved:true,remount:true,noAutomaticWrites:true,moveToNoFolder:true,unsortedAfterReload:true,moveOutOfUnsorted:true,teardown:true}));
       await page.close();
     }
   } finally { await browser.close(); server.close(); }

@@ -4,6 +4,10 @@ Ikarus-style organization **inside Lumiverse's existing Characters tab**, with r
 
 Based on [IkarusV's Character Manager v2.6.1](https://github.com/IkarusV/Ikarus-char-manager-Lumiverse-ext-/tree/6da6ef8459f28d5b810c836bb1706ae2e7dbdbfe), used under the MIT license. This is an independent adaptation, not an official Ikarus release.
 
+## v1.3.2 — folder rename correction
+
+Renaming now reads the dialog's text value instead of converting the whole dialog result into `[object Object]`. Artwork and saved folder choices follow the corrected name. An already affected folder can be renamed to its intended name after updating.
+
 ## v1.3.1 — compact breadcrumb toggle
 
 Subfolder-card visibility is now a 22px icon beside the breadcrumb **+**, with a pressed state and tooltip. The separate checkbox/text row is removed on desktop and mobile. Saved per-parent choices are unchanged.

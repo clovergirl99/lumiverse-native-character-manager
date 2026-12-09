@@ -2324,7 +2324,7 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
     });
     if (raw === null)
       return;
-    const target = normalizePath(String(raw).trim());
+    const target = normalizePath(raw.value.trim());
     if (!target || pathKey(target) === pathKey(path))
       return;
     if (isInside(target, path)) {

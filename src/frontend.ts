@@ -25,6 +25,9 @@ const CSS = `
   .ncm-content .icm-grid{grid-auto-rows:max-content!important;align-items:start!important;contain:none!important}
   .ncm-content .icm-card{content-visibility:visible!important;contain:none!important;contain-intrinsic-size:none!important;align-self:start!important}
   .ncm-content .icm-lrow{flex:0 0 auto!important}
+  /* Override native-theme zero row gaps in both browser layouts. */
+  html body .ncm-mounted .ncm-content .icm>.icm-grid{row-gap:14px!important;column-gap:12px!important}
+  html body .ncm-mounted .ncm-content .icm>.icm-list{row-gap:14px!important}
   /* Keep category colors stored in Shared Tag Picker; use one palette for the
      browser's filter chips. Filter states use outlines/strikethrough instead. */
   .ncm-mounted .stp-library .stp-filter-tag{

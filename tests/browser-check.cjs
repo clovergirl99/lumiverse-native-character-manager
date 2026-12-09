@@ -57,6 +57,13 @@ const server = http.createServer(async (req, res) => {
       assert.ok(measured.heights.every(height=>height>100),'large-folder cards must retain their full height');
       assert.ok(measured.photoHeights.every(height=>height>90),'portraits must remain visible');
       assert.ok(measured.scrollHeight>measured.viewport*2,'the grid scrolls instead of squeezing all rows into the viewport');
+      const gridGap=await (await page.waitForFunction(()=>{
+        const grid=document.querySelector('.icm-grid');if(!grid)return false;
+        const boxes=[...grid.querySelectorAll('.icm-card')].map(card=>card.getBoundingClientRect());
+        const first=boxes[0],next=boxes.find(box=>box.top>first.top+1);
+        return next ? next.top-Math.max(...boxes.filter(box=>Math.abs(box.top-first.top)<1).map(box=>box.bottom)) : false;
+      })).jsonValue();
+      assert.ok(gridGap>=13,'grid rows keep a visible gap even with a native theme');
       await page.locator('.icm-grid').evaluate(grid=>grid.scrollTop=grid.scrollHeight);
       await page.locator('.icm-grid').evaluate(grid=>grid.scrollTop=0);
       // The width-lock optimization must not hide/shrink themed card contents.
@@ -88,6 +95,8 @@ const server = http.createServer(async (req, res) => {
           assert.ok(listGeometry.heights.every(height=>height>(themeCss?100:40)),'list rows must not shrink to fit a large folder');
           assert.ok(listGeometry.portraitHeights.every(height=>height>(themeCss?90:40)),'list portraits stay visible');
           assert.ok(listGeometry.scrollHeight>listGeometry.height*2,'large lists scroll naturally');
+          const listGap=await page.locator('.icm-list').evaluate(list=>{const rows=list.querySelectorAll('.icm-lrow');return rows[1].getBoundingClientRect().top-rows[0].getBoundingClientRect().bottom});
+          assert.ok(listGap>=13,'list cards keep a visible gap even with a native theme');
           await page.locator('.icm-list').evaluate(list=>list.scrollTop=list.scrollHeight);
           await page.locator('.icm-list').evaluate(list=>list.scrollTop=0);
         }

@@ -2368,7 +2368,7 @@ ${members.length} character(s) move to “${parentOf(path) || "no folder"}”. N
     if (!ids.length)
       return;
     chooseFolder(ids.length, (target) => {
-      runMove(ids.map((id) => ({ id, to: target })), `Moved ${ids.length} to ${target || "no folder"}`);
+      runMove(ids.map((id) => ({ id, to: target })), "");
     });
   }
   async function runMove(moves, done) {

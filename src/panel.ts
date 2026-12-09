@@ -2155,7 +2155,7 @@ export function mountPanel(
   function moveCharacters(ids: string[]): void {
     if (!ids.length) return
     chooseFolder(ids.length, (target) => {
-      void runMove(ids.map((id) => ({ id, to: target })), `Moved ${ids.length} to ${target || 'no folder'}`)
+      void runMove(ids.map((id) => ({ id, to: target })), '')
     })
   }
 

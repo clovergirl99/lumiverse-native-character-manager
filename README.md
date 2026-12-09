@@ -4,6 +4,12 @@ Ikarus-style organization **inside Lumiverse's existing Characters tab**, with r
 
 Based on [IkarusV's Character Manager v2.6.1](https://github.com/IkarusV/Ikarus-char-manager-Lumiverse-ext-/tree/6da6ef8459f28d5b810c836bb1706ae2e7dbdbfe), used under the MIT license. This is an independent adaptation, not an official Ikarus release.
 
+## v1.2.1 — banner dragging and compact mobile rows
+
+Folder banner dragging now pans the image with your finger/mouse, without jumping on press. Movement uses the actual image overflow at the current zoom, and the crop preview keeps its height inside the scrolling dialog. Zoom in to create room to pan an image that already fits an axis. Saved crops survive reloads.
+
+On mobile, the search and view/sort controls have shorter rows, and the New folder row stays compact regardless of the configured folder height. Desktop sizing is unchanged.
+
 ## v1.2.0 — custom icon sizing and verified settings saves
 
 In a folder's **Icon and colour** dialog, **Icon size** adjusts uploaded/custom icons from 12 to 128px, with a live preview. Icons stay vertically centered, and their size survives reloads. Folder names and card-count text keep fixed font sizes when folder height changes.

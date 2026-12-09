@@ -65,6 +65,19 @@ const CSS = `
   .ncm-mounted .stp-library .stp-filter-tag[data-state="include"]{box-shadow:inset 0 0 0 1px var(--lumiverse-primary);font-weight:700}
   .ncm-mounted .stp-library .stp-filter-tag[data-state="exclude"]{border-style:dashed!important;text-decoration:line-through!important}
   .icm .icm-cmeta:has([data-stp-replaced-tag]):not(:has(.icm-lsub)):not(:has(.icm-pill:not([data-stp-replaced-tag]))){display:none}
+  @media(max-width:600px){
+    .ncm-content .icm-toolbar{padding:3px 10px 2px!important;gap:4px!important}
+    .ncm-content .icm-toolbar .icm-searchwrap{height:26px!important;min-height:0!important;padding-block:0!important}
+    .ncm-content .icm-toolbar .icm-search{font-size:11px!important;min-height:0!important;padding-block:0!important;line-height:normal!important}
+    .ncm-content .icm-toolbar .icm-iconbtn,.ncm-content .icm-tools>.icm-iconbtn{width:26px!important;height:26px!important;min-height:0!important;padding:0!important}
+    .ncm-content .icm-tools{padding:0 10px 3px!important;gap:3px!important}
+    .ncm-content .icm-tools .icm-select{height:25px!important;min-height:0!important;font-size:10px!important;padding-block:0!important}
+    .ncm-content .icm-tools .icm-segbtn{height:23px!important;min-height:0!important;padding:0!important}
+    .ncm-content .icm-fnewrow{min-height:28px!important;height:28px!important;--icm-fs:1!important}
+    .ncm-content .icm-fnewrow .icm-fopen{height:28px!important;min-height:0!important;padding:3px 8px!important;gap:6px!important}
+    .ncm-content .icm-fnewrow .icm-fnewlabel{font-size:10px!important;line-height:16px!important}
+    .ncm-content .icm-fnewrow .icm-fopen svg{width:13px!important;height:13px!important}
+  }
   @media(hover:none){.icm .icm-ctools,.icm .icm-card .icm-star{opacity:1}}
 `
 

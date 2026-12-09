@@ -161,11 +161,11 @@ export const PANEL_CSS = `
 .icm-danger-solid:hover { background: #c94446; border-color: #c94446; }
 
 /* ---- folder icon picker ---- */
-.icm-fpreview { position: relative; display: flex; align-items: center; gap: 8px; padding: 6px 8px; min-height: 42px; border: 1px dashed var(--lumiverse-border); border-radius: var(--lumiverse-radius); overflow: hidden; }
+.icm-fpreview { flex-shrink: 0; position: relative; display: flex; align-items: center; gap: 8px; padding: 6px 8px; min-height: 42px; border: 1px dashed var(--lumiverse-border); border-radius: var(--lumiverse-radius); overflow: hidden; }
 .icm-fpreviewrow { position: relative; display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
 /* The reframe box: the banner at a readable size, with a crosshair for the
    focus point. Drag to move it, the zoom slider to tighten the crop. */
-.icm-crop { position: relative; height: 132px; border: 1px solid var(--lumiverse-border); border-radius: var(--lumiverse-radius); overflow: hidden; cursor: grab; touch-action: none; background: var(--lumiverse-fill); }
+.icm-crop { position: relative; flex: 0 0 132px; min-height: 132px; height: 132px; border: 1px solid var(--lumiverse-border); border-radius: var(--lumiverse-radius); overflow: hidden; cursor: grab; touch-action: none; background: var(--lumiverse-fill); }
 .icm-crop.icm-cropdrag { cursor: grabbing; }
 .icm-cropimg { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; user-select: none; pointer-events: none; }
 .icm-cropline { position: absolute; pointer-events: none; background: var(--lumiverse-primary); opacity: .85; box-shadow: 0 0 0 1px rgba(0,0,0,.5); }

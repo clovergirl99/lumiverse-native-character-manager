@@ -179,6 +179,31 @@ const server = http.createServer(async (req, res) => {
       // Custom uploaded icons can shrink/grow while staying centered.
       const savedRow=()=>page.locator('.icm-frow').filter({has:page.locator('.icm-fname',{hasText:/^Saved folder$/})});
       await savedRow().locator('button[title="Icon and colour"]').click();
+      await page.locator('.icm-modal input[type="file"]').first().setInputFiles({name:'banner.svg',mimeType:'image/svg+xml',buffer:Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="900" height="300"><rect width="300" height="300" fill="red"/><rect x="300" width="300" height="300" fill="blue"/><rect x="600" width="300" height="300" fill="green"/></svg>')});
+      await page.locator('.icm-modal button',{hasText:/^Change image$/}).waitFor();
+      await page.waitForFunction(()=>document.querySelector('.icm-cropimg')?.naturalWidth>0);
+      await page.locator('.icm-modal input[type="range"]').nth(1).evaluate(input=>{input.value='2';input.dispatchEvent(new Event('input',{bubbles:true}))});
+      const crop=page.locator('.icm-crop');
+      const cropBox=await crop.boundingBox();
+      assert.ok(cropBox.height>=130,'the crop area must not collapse in the scrolling dialog');
+      const beforePan=await page.locator('.icm-cropimg').evaluate(img=>img.style.objectPosition);
+      const beforeImage=await crop.screenshot();
+      const x=cropBox.x+cropBox.width/2,y=cropBox.y+cropBox.height/2;
+      if(width===390){
+        const cdp=await page.context().newCDPSession(page);
+        await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+        assert.equal(await page.locator('.icm-cropimg').evaluate(img=>img.style.objectPosition),beforePan,'touching does not jump the image');
+        await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+35,y:y+20}]});
+        await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+        await cdp.detach();
+      }else{
+        await page.mouse.move(x,y);await page.mouse.down();
+        assert.equal(await page.locator('.icm-cropimg').evaluate(img=>img.style.objectPosition),beforePan,'pointer down does not jump the image');
+        await page.mouse.move(x+35,y+20,{steps:5});await page.mouse.up();
+      }
+      const panPosition=await page.locator('.icm-cropimg').evaluate(img=>img.style.objectPosition.split(' ').map(Number.parseFloat));
+      assert.ok(panPosition[0]<50&&panPosition[1]<50,'image follows right/down movement on both axes');
+      assert.notDeepEqual(await crop.screenshot(),beforeImage,'drag visibly changes the image crop');
       await page.locator('.icm-modal input[type="file"]').nth(1).setInputFiles({name:'icon.svg',mimeType:'image/svg+xml',buffer:Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#7799cc"/></svg>')});
       await page.locator('.icm-modal button',{hasText:/^Change icon$/}).waitFor();
       for(const size of [12,96]) {
@@ -194,6 +219,14 @@ const server = http.createServer(async (req, res) => {
       await page.evaluate(()=>window.remountManager());
       await savedRow().locator('.icm-ficon').waitFor();
       assert.equal(await savedRow().locator('.icm-ficon').evaluate(image=>image.getBoundingClientRect().width),96,'icon size survives reload');
+      const persistedPan=await savedRow().locator('.icm-fface img').evaluate(img=>img.style.objectPosition.split(' ').map(Number.parseFloat));
+      assert.deepEqual(persistedPan,panPosition,'dragged banner crop survives save and reload');
+      if(width===390){
+        assert.ok(await page.locator('.icm-toolbar').evaluate(e=>e.getBoundingClientRect().height)<=33,'compact mobile search row');
+        assert.ok(await page.locator('.icm-tools').evaluate(e=>e.getBoundingClientRect().height)<=32,'compact mobile controls');
+        assert.ok(await page.locator('.icm-fnewrow').evaluate(e=>e.getBoundingClientRect().height)<=29,'new-folder height stays compact even with tall folder setting');
+      }
+
 
 
       // The original root may be replaced by React when the tab remounts.
@@ -240,7 +273,7 @@ const server = http.createServer(async (req, res) => {
       assert.equal(await page.locator('#original-import').isVisible(),true);
       assert.equal(await page.evaluate(()=>window.events.size),0);
       assert.deepEqual(errors,[]);
-      console.log(JSON.stringify({width,nativeTab:true,largeFolderGrid:true,largeFolderList:true,portraitsDuringResize:true,themeButtonAlignment:!!themeCss,recentNewestFirst:true,compactToolbar:true,cardWidthInSettings:true,settingsSurviveExtensionReload:true,strictSettingsKeys:true,folderFontStable:true,countFontStable:true,customIconSizing:true,iconVerticallyCentered:true,favouritesTab:true,nativeGroupsTab:true,editorInEveryView:true,originalTools:true,preferencesSaved:true,remount:true,noAutomaticWrites:true,moveToNoFolder:true,unsortedAfterReload:true,moveOutOfUnsorted:true,teardown:true}));
+      console.log(JSON.stringify({width,nativeTab:true,largeFolderGrid:true,largeFolderList:true,portraitsDuringResize:true,themeButtonAlignment:!!themeCss,recentNewestFirst:true,compactToolbar:true,cardWidthInSettings:true,settingsSurviveExtensionReload:true,strictSettingsKeys:true,folderFontStable:true,countFontStable:true,bannerDrag:true,mobileCompactRows:true,customIconSizing:true,iconVerticallyCentered:true,favouritesTab:true,nativeGroupsTab:true,editorInEveryView:true,originalTools:true,preferencesSaved:true,remount:true,noAutomaticWrites:true,moveToNoFolder:true,unsortedAfterReload:true,moveOutOfUnsorted:true,teardown:true}));
       await page.close();
     }
   } finally { await browser.close(); server.close(); }

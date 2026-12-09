@@ -1959,7 +1959,7 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       cropImg.draggable = false;
       const crossX = el("div", "icm-cropline icm-cropline-x");
       const crossY = el("div", "icm-cropline icm-cropline-y");
-      const hint = el("div", "icm-crophint", "Drag to move the focus");
+      const hint = el("div", "icm-crophint", "Drag image to reposition · zoom for more room");
       frame.append(cropImg, crossX, crossY, hint);
       box.appendChild(frame);
       const preview = el("div", "icm-fpreview");
@@ -2017,31 +2017,46 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       paintCrop();
       paintPreview();
       preview.style.color = chosenColour;
-      const moveFocus = (clientX, clientY) => {
-        const rect = frame.getBoundingClientRect();
-        if (!rect.width || !rect.height)
-          return;
-        focusX = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
-        focusY = Math.min(1, Math.max(0, (clientY - rect.top) / rect.height));
-        paintCrop();
-        paintPreview();
-      };
+      let drag = null;
       frame.addEventListener("pointerdown", (event) => {
-        if (!chosenImage)
+        if (!chosenImage || !cropImg.naturalWidth || !event.isPrimary || event.button !== 0)
           return;
+        const cover = Math.max(frame.clientWidth / cropImg.naturalWidth, frame.clientHeight / cropImg.naturalHeight);
+        drag = {
+          id: event.pointerId,
+          x: event.clientX,
+          y: event.clientY,
+          focusX,
+          focusY,
+          overflowX: cropImg.naturalWidth * cover * zoom - frame.clientWidth,
+          overflowY: cropImg.naturalHeight * cover * zoom - frame.clientHeight
+        };
         event.preventDefault();
         frame.setPointerCapture(event.pointerId);
         frame.classList.add("icm-cropdrag");
-        moveFocus(event.clientX, event.clientY);
       });
       frame.addEventListener("pointermove", (event) => {
-        if (!frame.classList.contains("icm-cropdrag"))
+        if (!drag || event.pointerId !== drag.id)
           return;
-        moveFocus(event.clientX, event.clientY);
+        event.preventDefault();
+        if (drag.overflowX > 0.5)
+          focusX = Math.min(1, Math.max(0, drag.focusX - (event.clientX - drag.x) / drag.overflowX));
+        if (drag.overflowY > 0.5)
+          focusY = Math.min(1, Math.max(0, drag.focusY - (event.clientY - drag.y) / drag.overflowY));
+        paintCrop();
+        paintPreview();
       });
-      const stopDrag = () => frame.classList.remove("icm-cropdrag");
+      const stopDrag = (event) => {
+        if (event.pointerId !== drag?.id)
+          return;
+        drag = null;
+        frame.classList.remove("icm-cropdrag");
+        if (frame.hasPointerCapture(event.pointerId))
+          frame.releasePointerCapture(event.pointerId);
+      };
       frame.addEventListener("pointerup", stopDrag);
       frame.addEventListener("pointercancel", stopDrag);
+      frame.addEventListener("lostpointercapture", stopDrag);
       box.appendChild(el("div", "icm-mlabel", "Folder banner"));
       const logoRow = el("div", "icm-logorow");
       const pick = button("Upload an image", "icm-btn");
@@ -2745,11 +2760,11 @@ var PANEL_CSS = `
 .icm-danger-solid:hover { background: #c94446; border-color: #c94446; }
 
 /* ---- folder icon picker ---- */
-.icm-fpreview { position: relative; display: flex; align-items: center; gap: 8px; padding: 6px 8px; min-height: 42px; border: 1px dashed var(--lumiverse-border); border-radius: var(--lumiverse-radius); overflow: hidden; }
+.icm-fpreview { flex-shrink: 0; position: relative; display: flex; align-items: center; gap: 8px; padding: 6px 8px; min-height: 42px; border: 1px dashed var(--lumiverse-border); border-radius: var(--lumiverse-radius); overflow: hidden; }
 .icm-fpreviewrow { position: relative; display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
 /* The reframe box: the banner at a readable size, with a crosshair for the
    focus point. Drag to move it, the zoom slider to tighten the crop. */
-.icm-crop { position: relative; height: 132px; border: 1px solid var(--lumiverse-border); border-radius: var(--lumiverse-radius); overflow: hidden; cursor: grab; touch-action: none; background: var(--lumiverse-fill); }
+.icm-crop { position: relative; flex: 0 0 132px; min-height: 132px; height: 132px; border: 1px solid var(--lumiverse-border); border-radius: var(--lumiverse-radius); overflow: hidden; cursor: grab; touch-action: none; background: var(--lumiverse-fill); }
 .icm-crop.icm-cropdrag { cursor: grabbing; }
 .icm-cropimg { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; user-select: none; pointer-events: none; }
 .icm-cropline { position: absolute; pointer-events: none; background: var(--lumiverse-primary); opacity: .85; box-shadow: 0 0 0 1px rgba(0,0,0,.5); }
@@ -2903,6 +2918,19 @@ var CSS = `
   .ncm-mounted .stp-library .stp-filter-tag[data-state="include"]{box-shadow:inset 0 0 0 1px var(--lumiverse-primary);font-weight:700}
   .ncm-mounted .stp-library .stp-filter-tag[data-state="exclude"]{border-style:dashed!important;text-decoration:line-through!important}
   .icm .icm-cmeta:has([data-stp-replaced-tag]):not(:has(.icm-lsub)):not(:has(.icm-pill:not([data-stp-replaced-tag]))){display:none}
+  @media(max-width:600px){
+    .ncm-content .icm-toolbar{padding:3px 10px 2px!important;gap:4px!important}
+    .ncm-content .icm-toolbar .icm-searchwrap{height:26px!important;min-height:0!important;padding-block:0!important}
+    .ncm-content .icm-toolbar .icm-search{font-size:11px!important;min-height:0!important;padding-block:0!important;line-height:normal!important}
+    .ncm-content .icm-toolbar .icm-iconbtn,.ncm-content .icm-tools>.icm-iconbtn{width:26px!important;height:26px!important;min-height:0!important;padding:0!important}
+    .ncm-content .icm-tools{padding:0 10px 3px!important;gap:3px!important}
+    .ncm-content .icm-tools .icm-select{height:25px!important;min-height:0!important;font-size:10px!important;padding-block:0!important}
+    .ncm-content .icm-tools .icm-segbtn{height:23px!important;min-height:0!important;padding:0!important}
+    .ncm-content .icm-fnewrow{min-height:28px!important;height:28px!important;--icm-fs:1!important}
+    .ncm-content .icm-fnewrow .icm-fopen{height:28px!important;min-height:0!important;padding:3px 8px!important;gap:6px!important}
+    .ncm-content .icm-fnewrow .icm-fnewlabel{font-size:10px!important;line-height:16px!important}
+    .ncm-content .icm-fnewrow .icm-fopen svg{width:13px!important;height:13px!important}
+  }
   @media(hover:none){.icm .icm-ctools,.icm .icm-card .icm-star{opacity:1}}
 `;
 var icon = (paths) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;

@@ -1719,7 +1719,7 @@ export function mountPanel(
       cropImg.draggable = false
       const crossX = el('div', 'icm-cropline icm-cropline-x')
       const crossY = el('div', 'icm-cropline icm-cropline-y')
-      const hint = el('div', 'icm-crophint', 'Drag to move the focus')
+      const hint = el('div', 'icm-crophint', 'Drag image to reposition · zoom for more room')
       frame.append(cropImg, crossX, crossY, hint)
       box.appendChild(frame)
 
@@ -1781,29 +1781,36 @@ export function mountPanel(
       paintPreview()
       preview.style.color = chosenColour
 
-      // ---- dragging the focus ----
-      const moveFocus = (clientX: number, clientY: number): void => {
-        const rect = frame.getBoundingClientRect()
-        if (!rect.width || !rect.height) return
-        focusX = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width))
-        focusY = Math.min(1, Math.max(0, (clientY - rect.top) / rect.height))
-        paintCrop()
-        paintPreview()
-      }
+      // Pan from the initial crop without jumping to the pointer location.
+      // Convert pointer movement to the actual covered/zoomed image overflow.
+      let drag: { id: number; x: number; y: number; focusX: number; focusY: number; overflowX: number; overflowY: number } | null = null
       frame.addEventListener('pointerdown', (event) => {
-        if (!chosenImage) return
+        if (!chosenImage || !cropImg.naturalWidth || !event.isPrimary || event.button !== 0) return
+        const cover = Math.max(frame.clientWidth / cropImg.naturalWidth, frame.clientHeight / cropImg.naturalHeight)
+        drag = { id: event.pointerId, x: event.clientX, y: event.clientY, focusX, focusY,
+          overflowX: cropImg.naturalWidth * cover * zoom - frame.clientWidth,
+          overflowY: cropImg.naturalHeight * cover * zoom - frame.clientHeight }
         event.preventDefault()
         frame.setPointerCapture(event.pointerId)
         frame.classList.add('icm-cropdrag')
-        moveFocus(event.clientX, event.clientY)
       })
       frame.addEventListener('pointermove', (event) => {
-        if (!frame.classList.contains('icm-cropdrag')) return
-        moveFocus(event.clientX, event.clientY)
+        if (!drag || event.pointerId !== drag.id) return
+        event.preventDefault()
+        if (drag.overflowX > 0.5) focusX = Math.min(1, Math.max(0, drag.focusX - (event.clientX - drag.x) / drag.overflowX))
+        if (drag.overflowY > 0.5) focusY = Math.min(1, Math.max(0, drag.focusY - (event.clientY - drag.y) / drag.overflowY))
+        paintCrop()
+        paintPreview()
       })
-      const stopDrag = (): void => frame.classList.remove('icm-cropdrag')
+      const stopDrag = (event: PointerEvent): void => {
+        if (event.pointerId !== drag?.id) return
+        drag = null
+        frame.classList.remove('icm-cropdrag')
+        if (frame.hasPointerCapture(event.pointerId)) frame.releasePointerCapture(event.pointerId)
+      }
       frame.addEventListener('pointerup', stopDrag)
       frame.addEventListener('pointercancel', stopDrag)
+      frame.addEventListener('lostpointercapture', stopDrag)
 
       // ---- the banner ----
       box.appendChild(el('div', 'icm-mlabel', 'Folder banner'))

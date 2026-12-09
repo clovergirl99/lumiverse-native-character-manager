@@ -2742,6 +2742,8 @@ var PANEL_CSS = `
 `;
 
 // src/frontend.ts
+var LIBRARY_KEY = "manager:library";
+var PREFERENCES_KEY = "manager:preferences";
 var CSS = `
   [data-spindle-drawer-tab="characters"].ncm-mounted{display:flex!important;flex-direction:column;min-height:0}
   .ncm-mounted:not(.ncm-original-mode)>[data-ncm-original]{display:none!important}
@@ -2768,6 +2770,7 @@ var CSS = `
   .ncm-collections svg{width:13px;height:13px}
   .ncm-group-mode [data-ncm-original] [class*="_filterTabs_"]{display:none!important}
   .ncm-group-status:empty{display:none}
+  .ncm-save-status:empty{display:none}.ncm-save-status{padding:5px 10px;font-size:11px;color:var(--lumiverse-danger,#b33)}
   /* One tools row; narrow drawers can scroll it without hiding controls. */
   .ncm-content .icm-tools{flex-wrap:nowrap!important;overflow-x:auto;overflow-y:hidden;max-width:100%;min-width:0;gap:4px;scrollbar-width:thin}
   .ncm-content .icm-tools>.icm-scope{flex:0 0 120px;max-width:120px;width:120px}
@@ -2810,17 +2813,30 @@ async function setup(ctx) {
   const offStyle = ctx.dom.addStyle(PANEL_CSS + CSS);
   const mounts = new Map;
   const warn = (error) => console.warn("[native_character_manager]", error);
+  const saveErrors = new Map;
+  const updateSaveStatus = () => {
+    const message = saveErrors.size ? "Settings could not be saved: " + [...saveErrors.values()].join("; ") : "";
+    for (const mount of mounts.values())
+      mount.wrapper.querySelector(".ncm-save-status").textContent = message;
+  };
   const save = (key, value) => {
     const snapshot = structuredClone(value);
-    pendingWrite = pendingWrite.catch(warn).then(() => ctx.settings.set(key, snapshot));
-    pendingWrite.catch(warn);
+    pendingWrite = pendingWrite.catch(warn).then(() => ctx.settings.set(key, snapshot)).then(() => {
+      saveErrors.delete(key);
+      updateSaveStatus();
+    }).catch((error) => {
+      warn(error);
+      saveErrors.set(key, String(error));
+      updateSaveStatus();
+    });
   };
   try {
-    const stored = await Promise.all([ctx.settings.get("library"), ctx.settings.get("preferences")]);
+    const stored = await Promise.all([ctx.settings.get(LIBRARY_KEY), ctx.settings.get(PREFERENCES_KEY)]);
     settings = sanitizePanelSettings(stored[0]);
     prefs = sanitizePrefs(stored[1]);
   } catch (error) {
-    warn(error);
+    offStyle();
+    throw new Error("Saved Character Manager settings could not be loaded. The original Characters tab was left intact so saved settings cannot be overwritten with defaults. " + String(error));
   }
   if (disposed) {
     offStyle();
@@ -2845,14 +2861,14 @@ async function setup(ctx) {
       const original = [...root.children].find((child) => child instanceof HTMLElement && !child.hasAttribute("data-spindle-ext") && !child.classList.contains("ncm-host"));
       if (!original)
         continue;
-      const wrapper = ctx.dom.inject(root, `<div class="ncm-bar">${collections}<button class="ncm-original-toggle" type="button" aria-pressed="false">Original view · import &amp; tools</button></div><div class="ncm-group-status" role="status"></div><div class="ncm-content"></div>`, "afterbegin");
+      const wrapper = ctx.dom.inject(root, `<div class="ncm-bar">${collections}<button class="ncm-original-toggle" type="button" aria-pressed="false">Original view · import &amp; tools</button></div><div class="ncm-save-status" role="alert"></div><div class="ncm-group-status" role="status"></div><div class="ncm-content"></div>`, "afterbegin");
       wrapper.classList.add("ncm-host");
       const host = mountPanel((patch) => {
         settings = sanitizePanelSettings({ ...settings, ...patch });
-        save("library", settings);
+        save(LIBRARY_KEY, settings);
       }, (patch) => {
         prefs = sanitizePrefs({ ...prefs, ...patch });
-        save("preferences", prefs);
+        save(PREFERENCES_KEY, prefs);
       }, { settings, prefs }, { openEditor });
       wrapper.querySelector(".ncm-content").appendChild(host.root);
       original.setAttribute("data-ncm-original", "");
@@ -2910,6 +2926,7 @@ async function setup(ctx) {
         mounts.delete(root);
       };
       mounts.set(root, { host, wrapper, original, destroy });
+      updateSaveStatus();
       host.reload();
     }
   };

@@ -891,15 +891,7 @@ export function mountPanel(
       event.stopPropagation()
       moveCharacters([character.id])
     })
-    const select = button('', 'icm-mini')
-    select.appendChild(icon(ICONS.batch, 13))
-    select.title = 'Select'
-    select.addEventListener('click', (event) => {
-      event.stopPropagation()
-      if (!state.batch) state.batch = true
-      toggleSelect(character.id)
-    })
-    tools.append(select, pick)
+    tools.append(pick)
     thumb.appendChild(editButton(character))
     thumb.appendChild(tools)
     if (state.batch || state.selection.has(character.id)) node.appendChild(el('span', 'icm-tick', state.selection.has(character.id) ? '✓' : ''))

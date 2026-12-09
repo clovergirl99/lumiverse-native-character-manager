@@ -4,6 +4,10 @@ Ikarus-style organization **inside Lumiverse's existing Characters tab**, with r
 
 Based on [IkarusV's Character Manager v2.6.1](https://github.com/IkarusV/Ikarus-char-manager-Lumiverse-ext-/tree/6da6ef8459f28d5b810c836bb1706ae2e7dbdbfe), used under the MIT license. This is an independent adaptation, not an official Ikarus release.
 
+## v1.1.1 — simpler card controls
+
+Removed the individual Select checkbox button from grid cards and small tiles. Batch selection remains available through the toolbar, modifier-clicking, and the card context menu.
+
 ## v1.1.0 — Unsorted, collections, default cards, and toolbar improvements
 
 Default grid cards use rounded full-portrait artwork, circular Edit/Favourite controls, and a faded lower area for the name, creator, notes, and tags. These defaults use ordinary CSS declarations so native card themes such as Angel.OS can override them. Compact All / Favourites / Group chats tabs stay visible above the manager. Group chats opens Lumiverse's real group-chat browser, retaining its own chat opening and creation tools.

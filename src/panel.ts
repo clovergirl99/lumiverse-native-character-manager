@@ -1,3 +1,4 @@
+import { bindMobileCard } from './mobile-card'
 import {
   buildTree,
   DEFAULT_PANEL_SETTINGS,
@@ -50,6 +51,7 @@ import {
 } from './prefs'
 import {
   createFolder,
+  getCreatorNotes,
   listCharacters,
   listChats,
   listFavourites,
@@ -148,6 +150,8 @@ export function mountPanel(
   root.className = 'icm _browser_ncm'
 
   let disposed = false
+  const cardGestures = new Set<() => void>()
+  let notesDialog: HTMLDialogElement | null = null
   const timers: ReturnType<typeof setTimeout>[] = []
   /** Filtered+sorted list, keyed by the inputs that produced it. */
   let visibleCache: { key: string; list: CharacterRecord[] } = { key: '', list: [] }
@@ -367,6 +371,8 @@ export function mountPanel(
 
   function paint(): void {
     if (disposed) return
+    for (const cleanup of cardGestures) cleanup()
+    cardGestures.clear()
     const focused = document.activeElement
     const focusKey = focused instanceof HTMLElement ? focused.dataset.icmFocus : undefined
     const caret = focused instanceof HTMLInputElement ? focused.selectionStart : null
@@ -858,6 +864,7 @@ export function mountPanel(
         if (state.batch || event.ctrlKey || event.metaKey || event.shiftKey) toggleSelect(character.id)
         else void openChat(character)
       })
+      bindCardTouch(row, character)
       row.appendChild(editButton(character))
       row.appendChild(favStar(character, state.favourites.has(character.id)))
       row.addEventListener('contextmenu', event => { event.preventDefault(); showCardMenu(character, event.clientX, event.clientY) })
@@ -924,6 +931,7 @@ export function mountPanel(
     if (state.prefs.showNames) cardInfo.appendChild(el('div', 'icm-cname _name_ncm', character.name))
     if (character.creator) cardInfo.appendChild(el('div', 'ncm-creator _creator_ncm', character.creator))
     node.appendChild(cardInfo)
+    bindCardTouch(node, character)
     if (state.prefs.showTagsOnCard || state.prefs.showPath) {
       const meta = el('div', 'icm-cmeta')
       if (state.prefs.showPath && character.folder) meta.appendChild(el('span', 'icm-pill', character.folder))
@@ -932,6 +940,47 @@ export function mountPanel(
       node.appendChild(meta)
     }
     return node
+  }
+
+  function bindCardTouch(node: HTMLElement, character: CharacterRecord): void {
+    cardGestures.add(bindMobileCard(node, () => {
+      if (state.batch) toggleSelect(character.id)
+      else void openChat(character)
+    }, () => {
+      if (state.batch) return
+      void showCreatorNotes(character, node)
+    }))
+  }
+
+  async function showCreatorNotes(character: CharacterRecord, card: HTMLElement): Promise<void> {
+    notesDialog?.close()
+    const dialog = document.createElement('dialog')
+    dialog.className = 'icm-mobile-notes'
+    dialog.setAttribute('aria-label', 'Creator notes for ' + character.name)
+    const head = el('div', 'icm-mobile-notes-head')
+    head.append(el('strong', undefined, character.name))
+    const close = button('Close', 'icm-btn')
+    close.addEventListener('click', () => dialog.close())
+    head.append(close)
+    const content = el('div', 'icm-mobile-notes-text', 'Loading creator notes…')
+    content.setAttribute('role', 'status')
+    dialog.append(head, content)
+    dialog.addEventListener('close', () => { if (notesDialog === dialog) notesDialog = null; dialog.remove() })
+    document.body.append(dialog); notesDialog = dialog; dialog.showModal()
+    try {
+      const existing = card.querySelector<HTMLElement>('.stp-card-notes:not([data-loading="true"])')
+      let text = existing?.textContent?.trim()
+      if (!text) {
+        const raw = await getCreatorNotes(character.id)
+        const parsed = new DOMParser().parseFromString(raw, 'text/html')
+        for (const unsafe of parsed.querySelectorAll('script,style,iframe,object,template')) unsafe.remove()
+        for (const br of parsed.querySelectorAll('br')) br.replaceWith('\n')
+        text = (parsed.body.textContent || '').replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/(?:\*\*|__|~~|\x60{1,3})/g, '').trim()
+      }
+      if (dialog.isConnected) content.textContent = text || 'No creator notes.'
+    } catch (error) {
+      if (dialog.isConnected) content.textContent = 'Could not load creator notes: ' + String((error as Error)?.message || error)
+    }
   }
 
   async function editCharacter(character: CharacterRecord): Promise<void> {
@@ -2454,6 +2503,9 @@ export function mountPanel(
     },
     destroy: () => {
       disposed = true
+      for (const cleanup of cardGestures) cleanup()
+      cardGestures.clear()
+      notesDialog?.close()
       for (const timer of timers) clearTimeout(timer)
       document.removeEventListener('keydown', onKey)
       document.removeEventListener('pointerdown', onPointerDown, true)

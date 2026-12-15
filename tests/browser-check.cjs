@@ -5,9 +5,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 let settings, accountSettings, writes, favourites;
+let gestureMode=false;
 const cards = [
-  {id:'a',name:'Alex',creator:'Creator A',updated_at:100,folder:'Stories',tags:['Angst']},
-  {id:'b',name:'Alex',creator:'Creator B',updated_at:200,folder:'Stories',tags:['Drama']},
+  {id:'a',name:'Alex',creator:'Creator A',creator_notes:'<b>Creator A full notes</b>',updated_at:100,folder:'Stories',tags:['Angst']},
+  {id:'b',name:'Alex',creator:'Creator B',creator_notes:'<b>Creator B full notes</b>',updated_at:200,folder:'Stories',tags:['Drama']},
   {id:'c',name:'Unfiled',creator:'Creator C',folder:'',tags:[]},
 ];
 // A two-card fixture missed the row-height bug in a real library.
@@ -30,6 +31,8 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/frontend.js') {res.setHeader('Content-Type','text/javascript'); return res.end(fs.readFileSync(path.join(__dirname,'../dist/frontend.js'),'utf8'));}
     if (url.pathname.startsWith('/prefs/')) {const k=url.pathname.slice(7); if(req.method==='PUT') settings[k]=JSON.parse(data); return json(settings[k]??null);}
     if (url.pathname.startsWith('/api/v1/settings/nativeCharacterManager.')) {const key=decodeURIComponent(url.pathname.split('/').at(-1));if(req.method==='PUT')accountSettings[key]=JSON.parse(data).value;if(!Object.hasOwn(accountSettings,key)){res.statusCode=404;return json({error:'Not found'})}return json({key,value:accountSettings[key],updated_at:Date.now()})}
+    if (url.pathname==='/fixture/gestures') {gestureMode=url.searchParams.get('on')==='true';return json({ok:true});}
+    if (url.pathname==='/api/v1/chats'&&gestureMode) return json({data:[{id:'chat-'+url.searchParams.get('characterId'),name:'Latest',updated_at:100}],total:1});
     if (req.method !== 'GET') writes.push({path:url.pathname,body:data});
     if (url.pathname === '/api/v1/characters') return json({data:cards,total:cards.length});
     if (url.pathname==='/api/v1/settings/favorites'){if(req.method==='PUT')favourites=JSON.parse(data).value;return json({value:favourites})}if (url.pathname.startsWith('/api/v1/settings/')) return json({value:[]});
@@ -53,6 +56,44 @@ const server = http.createServer(async (req, res) => {
       await page.goto('http://127.0.0.1:'+server.address().port);
       await page.locator('.icm-fname',{hasText:'Stories'}).click();
       await page.waitForFunction(()=>document.querySelectorAll('.icm-card').length===48);
+
+      if (width===390) {
+        await page.evaluate(()=>fetch('/fixture/gestures?on=true'));
+        const cdp=await page.context().newCDPSession(page);
+        for(const view of ['Grid','Small tiles','List']) {
+          await page.locator('button[title="'+view+'"]').click();
+          const card=page.locator('[data-icm-id="a"]').first();await card.scrollIntoViewIfNeeded();
+          // A theme/notes overlay must not consume the first touch as hover.
+          await card.evaluate(card=>{const note=document.createElement('div');note.className='stp-card-notes';note.textContent='Creator A full notes';(card.querySelector('.icm-thumb')||card).append(note)});
+          const box=await card.boundingBox(),x=box.x+box.width*.72,y=box.y+Math.min(box.height*.5,90);
+          await page.touchscreen.tap(x,y);
+          await page.waitForURL('**/chat/chat-a');
+          assert.equal(await page.locator('.icm-mobile-notes[open]').count(),0,'tap opens chat, not notes in '+view);
+          await page.waitForTimeout(1300); // Let the native route fallback settle before resetting the fixture URL.
+          await page.evaluate(()=>history.replaceState({},'','/'));
+          const holdCard=page.locator('[data-icm-id="a"]').first();await holdCard.scrollIntoViewIfNeeded();
+          const holdBox=await holdCard.boundingBox(),hx=holdBox.x+holdBox.width*.72,hy=holdBox.y+Math.min(holdBox.height*.5,90);
+          await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:hx,y:hy}]});
+          await page.waitForTimeout(600);
+          const notes=page.getByRole('dialog',{name:'Creator notes for Alex',exact:true});
+          await notes.waitFor();await page.waitForFunction(()=>document.querySelector('.icm-mobile-notes-text')?.textContent==='Creator A full notes');
+          await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+          await page.waitForTimeout(100);
+          assert.equal(new URL(page.url()).pathname,'/','hold does not open a chat in '+view);
+          await notes.getByRole('button',{name:'Close',exact:true}).tap();
+          const scrollCard=page.locator('[data-icm-id="a"]').first();await scrollCard.scrollIntoViewIfNeeded();
+          const sb=await scrollCard.boundingBox(),sx=sb.x+sb.width*.72,sy=sb.y+Math.min(sb.height*.5,90);
+          await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:sx,y:sy}]});
+          await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:sx,y:sy-65}]});
+          await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+          await page.waitForTimeout(600);
+          assert.equal(await page.locator('.icm-mobile-notes[open]').count(),0,'scroll cancels hold in '+view);
+          assert.equal(new URL(page.url()).pathname,'/','scroll does not open a chat in '+view);
+        }
+        await cdp.detach();await page.evaluate(()=>fetch('/fixture/gestures?on=false'));
+        await page.locator('button[title="Grid"]').click();await page.locator('.icm-grid').evaluate(grid=>grid.scrollTop=0);
+      }
+
       const geometry = () => page.evaluate(()=>({
         heights:[...document.querySelectorAll('.icm-card')].map(card=>card.getBoundingClientRect().height),
         photoHeights:[...document.querySelectorAll('.icm-thumb')].map(photo=>photo.getBoundingClientRect().height),
@@ -78,6 +119,7 @@ const server = http.createServer(async (req, res) => {
       assert.ok(measured.heights.every(height=>height>100));
       assert.ok(measured.photoHeights.every(height=>height>90));
       await page.mouse.up();
+      await page.locator('[data-icm-id="a"]').scrollIntoViewIfNeeded();
       if (!themeCss) {
         const stack=await page.locator('[data-icm-id="a"]').evaluate(card=>{
           const info=selector=>{const element=card.querySelector(selector),box=element.getBoundingClientRect(),svg=element.querySelector('svg');return{x:box.x,y:box.y,width:box.width,height:box.height,stroke:getComputedStyle(svg).stroke}};

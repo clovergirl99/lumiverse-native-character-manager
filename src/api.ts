@@ -311,3 +311,9 @@ export function navigateToChat(chatId: string): void {
   }, 1200)
 }
 
+
+/** Full notes are loaded only when a touch hold asks for them. */
+export async function getCreatorNotes(characterId: string): Promise<string> {
+  const record = await request<Record<string, unknown>>('/characters/' + encodeURIComponent(characterId))
+  return typeof record?.creator_notes === 'string' ? record.creator_notes : ''
+}

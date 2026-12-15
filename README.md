@@ -4,6 +4,10 @@ Ikarus-style organization **inside Lumiverse's existing Characters tab**, with r
 
 Based on [IkarusV's Character Manager v2.6.1](https://github.com/IkarusV/Ikarus-char-manager-Lumiverse-ext-/tree/6da6ef8459f28d5b810c836bb1706ae2e7dbdbfe), used under the MIT license. This is an independent adaptation, not an official Ikarus release.
 
+## v1.3.4 — mobile tap and hold
+
+On mobile, tapping a card opens its character chat immediately. Hold a card for half a second to read creator notes in a popup. Moving your finger cancels the hold so the library still scrolls normally. Edit, Favourite and Move buttons keep their own actions. Grid, small tiles and list rows share this behavior; desktop hover remains unchanged.
+
 ## v1.3.3 — quieter character moves
 
 Moving characters no longer leaves a “Moved N to folder” success message in the browser. Move failures remain visible.

@@ -327,7 +327,7 @@ function sanitizePanelSettings(raw) {
 }
 
 // src/prefs.ts
-var SORT_FIELDS = ["name", "recent", "folder", "most_chats"];
+var SORT_FIELDS = ["name", "recent", "folder", "most_chats", "random"];
 var VIEW_MODES = ["grid", "compact", "list"];
 var SEARCH_SCOPES = ["metadata", "name", "all"];
 var DEFAULT_PREFS = {
@@ -409,7 +409,19 @@ function matches(character, filter) {
   return words.every((word) => haystack.includes(word));
 }
 var collator2 = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
-function sortList(items, prefs) {
+function sortList(items, prefs, seed = 0) {
+  if (prefs.sort === "random") {
+    const rank = (id) => {
+      let hash = seed | 0;
+      for (let i = 0;i < id.length; i++)
+        hash = Math.imul(hash ^ id.charCodeAt(i), 16777619);
+      hash = Math.imul(hash ^ hash >>> 16, 2246822507);
+      hash = Math.imul(hash ^ hash >>> 13, 3266489909);
+      return (hash ^ hash >>> 16) >>> 0;
+    };
+    const ranks = new Map(items.map((item) => [item.id, rank(item.id)]));
+    return [...items].sort((a, b) => ranks.get(a.id) - ranks.get(b.id) || a.id.localeCompare(b.id));
+  }
   const dir = prefs.direction === "desc" ? -1 : 1;
   const sorted = [...items];
   sorted.sort((a, b) => {
@@ -665,6 +677,7 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
   const root = document.createElement("div");
   root.className = "icm _browser_ncm";
   let disposed = false;
+  let shuffleSeed = Math.floor(Math.random() * 4294967296);
   const cardGestures = new Set;
   let notesDialog = null;
   const timers = [];
@@ -723,11 +736,12 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
     palette: "M12 21a9 9 0 1 1 0-18c5 0 9 3.6 9 8 0 2.5-2 4-4 4h-1a2 2 0 0 0-1 3.7A2 2 0 0 1 12 21z",
     move: "M5 9l-3 3 3 3|M9 5l3-3 3 3|M15 19l-3 3-3-3|M19 9l3 3-3 3|M2 12h20|M12 2v20",
     chat: "M21 11.5a8.4 8.4 0 0 1-9 8.5 9 9 0 0 1-4-1L3 21l1.9-5a8.4 8.4 0 0 1-.9-3.5 8.4 8.4 0 0 1 9-8.5 8.4 8.4 0 0 1 8 7.5z",
-    close: "M18 6L6 18|M6 6l12 12",
-    freeze: "M12 3v18|M8 7l8 4|M8 17l8-4|M4 4l3 3|M20 4l-3 3"
+    close: "M18 6L6 18|M6 6l12 12"
   };
   let reloadRevision = 0;
   async function reload() {
+    if (state.prefs.sort === "random")
+      shuffleSeed = shuffleSeed + 2654435769 >>> 0;
     const revision = ++reloadRevision;
     state.loading = true;
     state.error = "";
@@ -818,6 +832,7 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       state.favouritesOnly,
       state.prefs.sort,
       state.prefs.direction,
+      shuffleSeed,
       state.characters.length,
       state.chats.size,
       [...state.favourites].length
@@ -844,12 +859,14 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
         return diff !== 0 ? diff * dir : a.name.localeCompare(b.name);
       });
     } else {
-      sorted = sortList(list, { sort: state.prefs.sort, direction: state.prefs.direction });
+      sorted = sortList(list, { sort: state.prefs.sort, direction: state.prefs.direction }, shuffleSeed);
     }
     visibleCache = { key: signature, list: sorted };
     return sorted;
   }
   function changeSort(sort) {
+    if (sort === "random")
+      shuffleSeed = shuffleSeed + 2654435769 >>> 0;
     state.prefs = { ...state.prefs, sort, direction: sort === "recent" ? "desc" : state.prefs.direction };
     state.page = 0;
     savePrefs({ sort, direction: state.prefs.direction });
@@ -979,9 +996,15 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
     }
     tools.appendChild(viewGroup);
     const direction = button("", "icm-iconbtn");
-    direction.appendChild(icon(state.prefs.direction === "asc" ? ICONS.up : ICONS.down, 14));
-    direction.title = state.prefs.direction === "asc" ? "Ascending" : "Descending";
+    direction.appendChild(icon(state.prefs.sort === "random" ? ICONS.refresh : state.prefs.direction === "asc" ? ICONS.up : ICONS.down, 14));
+    direction.title = state.prefs.sort === "random" ? "Shuffle again" : state.prefs.direction === "asc" ? "Ascending" : "Descending";
     direction.addEventListener("click", () => {
+      if (state.prefs.sort === "random") {
+        shuffleSeed = shuffleSeed + 2654435769 >>> 0;
+        state.page = 0;
+        paint();
+        return;
+      }
       state.prefs = { ...state.prefs, direction: state.prefs.direction === "asc" ? "desc" : "asc" };
       savePrefs({ direction: state.prefs.direction });
       paint();
@@ -992,7 +1015,8 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       ["name", "Name"],
       ["recent", "Recent"],
       ["folder", "Folder"],
-      ["most_chats", "Most chats"]
+      ["most_chats", "Most chats"],
+      ["random", "Random"]
     ]) {
       const option = el("option");
       option.value = value;
@@ -1036,11 +1060,6 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       paint();
     });
     tools.appendChild(gear);
-    const freezeBtn = button("", `icm-iconbtn${state.prefs.freezeWhileResizing ? " on" : ""}`);
-    freezeBtn.appendChild(icon(ICONS.freeze, 14));
-    freezeBtn.title = state.prefs.freezeWhileResizing ? "Smooth resize is ON — the grid holds still while you drag the sidebar" : "Smooth resize is OFF — the grid resizes live";
-    freezeBtn.addEventListener("click", toggleFreeze);
-    tools.appendChild(freezeBtn);
     root.appendChild(tools);
     if (state.tagMenuOpen)
       paintTagMenu();
@@ -1932,7 +1951,8 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       ["name", "Name"],
       ["recent", "Recent"],
       ["folder", "Folder"],
-      ["most_chats", "Most chats"]
+      ["most_chats", "Most chats"],
+      ["random", "Random"]
     ], (value) => {
       changeSort(value);
     }), choice("Direction", "Ascending or descending", state.prefs.direction, [
@@ -2713,11 +2733,6 @@ ${members.length} character(s) move to “${parentOf(path) || "no folder"}”. N
       grid.style.maxWidth = "";
     }
   };
-  function toggleFreeze() {
-    state.prefs = { ...state.prefs, freezeWhileResizing: !state.prefs.freezeWhileResizing };
-    savePrefs({ freezeWhileResizing: state.prefs.freezeWhileResizing });
-    paint();
-  }
   document.addEventListener("pointerdown", onPointerDown, true);
   document.addEventListener("pointerup", onPointerUp, true);
   document.addEventListener("pointercancel", onPointerUp, true);

@@ -9,7 +9,7 @@
 
 import { homeFolder, isInside, normalizePath, pathKey } from './folders'
 
-export const SORT_FIELDS = ['name', 'recent', 'folder', 'most_chats'] as const
+export const SORT_FIELDS = ['name', 'recent', 'folder', 'most_chats', 'random'] as const
 export type SortField = (typeof SORT_FIELDS)[number]
 
 export const VIEW_MODES = ['grid', 'compact', 'list'] as const
@@ -188,7 +188,20 @@ export function matches(character: Filterable, filter: FilterState): boolean {
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
 /** Sort a copy; never mutates the input (the panel re-uses its list). */
-export function sortList<T extends Filterable>(items: T[], prefs: Pick<Prefs, 'sort' | 'direction'>): T[] {
+export function sortList<T extends Filterable>(items: T[], prefs: Pick<Prefs, 'sort' | 'direction'>, seed = 0): T[] {
+  if (prefs.sort === 'random') {
+    // Stable per-character ranks keep filtering, pagination and repaints from
+    // reshuffling the same library. Only a new seed changes the random order.
+    const rank = (id: string): number => {
+      let hash = seed | 0
+      for (let i = 0; i < id.length; i++) hash = Math.imul(hash ^ id.charCodeAt(i), 16777619)
+      hash = Math.imul(hash ^ (hash >>> 16), 0x85ebca6b)
+      hash = Math.imul(hash ^ (hash >>> 13), 0xc2b2ae35)
+      return (hash ^ (hash >>> 16)) >>> 0
+    }
+    const ranks = new Map(items.map(item => [item.id, rank(item.id)]))
+    return [...items].sort((a, b) => ranks.get(a.id)! - ranks.get(b.id)! || a.id.localeCompare(b.id))
+  }
   const dir = prefs.direction === 'desc' ? -1 : 1
   const sorted = [...items]
   sorted.sort((a, b) => {

@@ -94,6 +94,18 @@ const server = http.createServer(async (req, res) => {
         await page.locator('button[title="Grid"]').click();await page.locator('.icm-grid').evaluate(grid=>grid.scrollTop=0);
       }
 
+      assert.equal(await page.locator('.icm-tools button[title^="Smooth resize"]').count(),0,'tree-shaped resize shortcut is removed');
+      const order=()=>page.locator('.icm-grid [data-icm-id],.icm-list [data-icm-id]').evaluateAll(cards=>cards.map(card=>card.dataset.icmId));
+      const alphabetic=await order();
+      await page.getByRole('combobox',{name:'Sort by',exact:true}).selectOption('random');
+      const shuffled=await order();assert.notDeepEqual(shuffled,alphabetic,'Random changes the order');
+      assert.equal(new Set(shuffled).size,shuffled.length,'Random does not duplicate visible cards');
+      await page.locator('button[title="List"]').click();assert.deepEqual(await order(),shuffled,'switching layouts preserves shuffle');
+      await page.locator('button[title="Grid"]').click();assert.deepEqual(await order(),shuffled);
+      await page.waitForFunction(()=>!document.querySelector('.ncm-save-status')?.textContent);
+      assert.equal(accountSettings['nativeCharacterManager.preferences.v1'].sort,'random','Random is saved to account preferences');
+      await page.locator('button[title="Shuffle again"]').click();assert.notDeepEqual(await order(),shuffled,'Shuffle again generates a fresh order');
+      await page.getByRole('combobox',{name:'Sort by',exact:true}).selectOption('name');
       const geometry = () => page.evaluate(()=>({
         heights:[...document.querySelectorAll('.icm-card')].map(card=>card.getBoundingClientRect().height),
         photoHeights:[...document.querySelectorAll('.icm-thumb')].map(photo=>photo.getBoundingClientRect().height),

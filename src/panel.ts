@@ -150,6 +150,7 @@ export function mountPanel(
   root.className = 'icm _browser_ncm'
 
   let disposed = false
+  let shuffleSeed = Math.floor(Math.random() * 0x100000000)
   const cardGestures = new Set<() => void>()
   let notesDialog: HTMLDialogElement | null = null
   const timers: ReturnType<typeof setTimeout>[] = []
@@ -218,13 +219,13 @@ export function mountPanel(
     move: 'M5 9l-3 3 3 3|M9 5l3-3 3 3|M15 19l-3 3-3-3|M19 9l3 3-3 3|M2 12h20|M12 2v20',
     chat: 'M21 11.5a8.4 8.4 0 0 1-9 8.5 9 9 0 0 1-4-1L3 21l1.9-5a8.4 8.4 0 0 1-.9-3.5 8.4 8.4 0 0 1 9-8.5 8.4 8.4 0 0 1 8 7.5z',
     close: 'M18 6L6 18|M6 6l12 12',
-    freeze: 'M12 3v18|M8 7l8 4|M8 17l8-4|M4 4l3 3|M20 4l-3 3',
   }
 
   let reloadRevision = 0
   // -------------------------------------------------------------- loading ----
 
   async function reload(): Promise<void> {
+    if (state.prefs.sort === 'random') shuffleSeed = (shuffleSeed + 0x9e3779b9) >>> 0
     const revision = ++reloadRevision
     state.loading = true
     state.error = ''
@@ -324,7 +325,7 @@ export function mountPanel(
     const signature = JSON.stringify([
       state.query, state.prefs.searchScope, state.folder, state.settings.includeSubfolderCards,
       state.includeTags, state.excludeTags, state.favouritesOnly,
-      state.prefs.sort, state.prefs.direction,
+      state.prefs.sort, state.prefs.direction, shuffleSeed,
       state.characters.length, state.chats.size, [...state.favourites].length,
     ])
     if (signature === visibleCache.key) return visibleCache.list
@@ -352,13 +353,14 @@ export function mountPanel(
         return diff !== 0 ? diff * dir : a.name.localeCompare(b.name)
       })
     } else {
-      sorted = sortList(list, { sort: state.prefs.sort, direction: state.prefs.direction })
+      sorted = sortList(list, { sort: state.prefs.sort, direction: state.prefs.direction }, shuffleSeed)
     }
     visibleCache = { key: signature, list: sorted }
     return sorted
   }
 
   function changeSort(sort: SortField): void {
+    if (sort === 'random') shuffleSeed = (shuffleSeed + 0x9e3779b9) >>> 0
     // Recent means newest first when selected; the direction control can still
     // reverse it explicitly afterward.
     state.prefs = { ...state.prefs, sort, direction: sort === 'recent' ? 'desc' : state.prefs.direction }
@@ -511,9 +513,10 @@ export function mountPanel(
     tools.appendChild(viewGroup)
 
     const direction = button('', 'icm-iconbtn')
-    direction.appendChild(icon(state.prefs.direction === 'asc' ? ICONS.up : ICONS.down, 14))
-    direction.title = state.prefs.direction === 'asc' ? 'Ascending' : 'Descending'
+    direction.appendChild(icon(state.prefs.sort === 'random' ? ICONS.refresh : state.prefs.direction === 'asc' ? ICONS.up : ICONS.down, 14))
+    direction.title = state.prefs.sort === 'random' ? 'Shuffle again' : state.prefs.direction === 'asc' ? 'Ascending' : 'Descending'
     direction.addEventListener('click', () => {
+      if (state.prefs.sort === 'random') { shuffleSeed = (shuffleSeed + 0x9e3779b9) >>> 0; state.page = 0; paint(); return }
       state.prefs = { ...state.prefs, direction: state.prefs.direction === 'asc' ? 'desc' : 'asc' }
       savePrefs({ direction: state.prefs.direction })
       paint()
@@ -526,6 +529,7 @@ export function mountPanel(
       ['recent', 'Recent'],
       ['folder', 'Folder'],
       ['most_chats', 'Most chats'],
+      ['random', 'Random'],
     ] as Array<[SortField, string]>) {
       const option = el('option') as HTMLOptionElement
       option.value = value
@@ -573,15 +577,6 @@ export function mountPanel(
       paint()
     })
     tools.appendChild(gear)
-
-    // Freeze toggle: the escape hatch when the automatic grip detection misses.
-    const freezeBtn = button('', `icm-iconbtn${state.prefs.freezeWhileResizing ? ' on' : ''}`)
-    freezeBtn.appendChild(icon(ICONS.freeze, 14))
-    freezeBtn.title = state.prefs.freezeWhileResizing
-      ? 'Smooth resize is ON — the grid holds still while you drag the sidebar'
-      : 'Smooth resize is OFF — the grid resizes live'
-    freezeBtn.addEventListener('click', toggleFreeze)
-    tools.appendChild(freezeBtn)
 
     root.appendChild(tools)
 
@@ -1536,6 +1531,7 @@ export function mountPanel(
         ['recent', 'Recent'],
         ['folder', 'Folder'],
         ['most_chats', 'Most chats'],
+        ['random', 'Random'],
       ], (value) => {
         changeSort(value)
       }),
@@ -2442,12 +2438,6 @@ export function mountPanel(
     }
   }
 
-  /** Force the freeze on/off from the toolbar, for when auto-detection misses. */
-  function toggleFreeze(): void {
-    state.prefs = { ...state.prefs, freezeWhileResizing: !state.prefs.freezeWhileResizing }
-    savePrefs({ freezeWhileResizing: state.prefs.freezeWhileResizing })
-    paint()
-  }
   document.addEventListener('pointerdown', onPointerDown, true)
   document.addEventListener('pointerup', onPointerUp, true)
   document.addEventListener('pointercancel', onPointerUp, true)

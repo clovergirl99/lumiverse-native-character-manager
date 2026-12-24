@@ -75,12 +75,13 @@ const server = http.createServer(async (req, res) => {
           const holdBox=await holdCard.boundingBox(),hx=holdBox.x+holdBox.width*.72,hy=holdBox.y+Math.min(holdBox.height*.5,90);
           await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:hx,y:hy}]});
           await page.waitForTimeout(600);
-          const notes=page.getByRole('dialog',{name:'Creator notes for Alex',exact:true});
-          await notes.waitFor();await page.waitForFunction(()=>document.querySelector('.icm-mobile-notes-text')?.textContent==='Creator A full notes');
+          assert.equal(await holdCard.evaluate(e=>e.classList.contains('icm-notes-open')),true,'hold reveals inline notes');
+          assert.equal(await page.locator('dialog.icm-mobile-notes').count(),0,'no notes modal created');
           await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
           await page.waitForTimeout(100);
           assert.equal(new URL(page.url()).pathname,'/','hold does not open a chat in '+view);
-          await notes.getByRole('button',{name:'Close',exact:true}).tap();
+          await page.locator('.icm-search').tap();
+          assert.equal(await page.locator('.icm-notes-open').count(),0,'outside tap clears inline state');
           const scrollCard=page.locator('[data-icm-id="a"]').first();await scrollCard.scrollIntoViewIfNeeded();
           const sb=await scrollCard.boundingBox(),sx=sb.x+sb.width*.72,sy=sb.y+Math.min(sb.height*.5,90);
           await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:sx,y:sy}]});

@@ -4,7 +4,7 @@ function bindMobileCard(node, activate, notes) {
   let timer;
   let suppressUntil = 0;
   let lastTouch = 0;
-  const control = (target) => target instanceof Element && !!target.closest("button,a,input,select,textarea,[data-ncm-card-control]");
+  const control = (target) => target instanceof Element && !!target.closest("button,a,input,select,textarea,[data-ncm-card-control],.stp-card-tags");
   const clear = () => {
     clearTimeout(timer);
     timer = undefined;
@@ -644,10 +644,6 @@ function navigateToChat(chatId) {
       location.assign(target);
   }, 1200);
 }
-async function getCreatorNotes(characterId) {
-  const record = await request("/characters/" + encodeURIComponent(characterId));
-  return typeof record?.creator_notes === "string" ? record.creator_notes : "";
-}
 
 // src/panel.ts
 function mountPanel(saveSettings, savePrefs, initial, actions) {
@@ -679,7 +675,6 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
   let disposed = false;
   let shuffleSeed = Math.floor(Math.random() * 4294967296);
   const cardGestures = new Set;
-  let notesDialog = null;
   const timers = [];
   let visibleCache = { key: "", list: [] };
   let frozen = false;
@@ -1321,6 +1316,8 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       body.appendChild(byline);
       row.appendChild(body);
       row.addEventListener("click", (event) => {
+        if (event.target instanceof Element && event.target.closest(".stp-card-tags"))
+          return;
         if (state.batch || event.ctrlKey || event.metaKey || event.shiftKey)
           toggleSelect(character.id);
         else
@@ -1356,6 +1353,8 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       thumb.appendChild(el("span", "icm-initial", character.name.slice(0, 1).toUpperCase()));
     }
     thumb.addEventListener("click", (event) => {
+      if (event.target instanceof Element && event.target.closest(".stp-card-tags"))
+        return;
       if (state.batch || event.ctrlKey || event.metaKey || event.shiftKey)
         toggleSelect(character.id);
       else
@@ -1415,49 +1414,8 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
     }, () => {
       if (state.batch)
         return;
-      showCreatorNotes(character, node);
+      node.classList.add("icm-notes-open");
     }));
-  }
-  async function showCreatorNotes(character, card) {
-    notesDialog?.close();
-    const dialog = document.createElement("dialog");
-    dialog.className = "icm-mobile-notes";
-    dialog.setAttribute("aria-label", "Creator notes for " + character.name);
-    const head = el("div", "icm-mobile-notes-head");
-    head.append(el("strong", undefined, character.name));
-    const close = button("Close", "icm-btn");
-    close.addEventListener("click", () => dialog.close());
-    head.append(close);
-    const content = el("div", "icm-mobile-notes-text", "Loading creator notes…");
-    content.setAttribute("role", "status");
-    dialog.append(head, content);
-    dialog.addEventListener("close", () => {
-      if (notesDialog === dialog)
-        notesDialog = null;
-      dialog.remove();
-    });
-    document.body.append(dialog);
-    notesDialog = dialog;
-    dialog.showModal();
-    try {
-      const existing = card.querySelector('.stp-card-notes:not([data-loading="true"])');
-      let text = existing?.textContent?.trim();
-      if (!text) {
-        const raw = await getCreatorNotes(character.id);
-        const parsed = new DOMParser().parseFromString(raw, "text/html");
-        for (const unsafe of parsed.querySelectorAll("script,style,iframe,object,template"))
-          unsafe.remove();
-        for (const br of parsed.querySelectorAll("br"))
-          br.replaceWith(`
-`);
-        text = (parsed.body.textContent || "").replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1").replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/(?:\*\*|__|~~|\x60{1,3})/g, "").trim();
-      }
-      if (dialog.isConnected)
-        content.textContent = text || "No creator notes.";
-    } catch (error) {
-      if (dialog.isConnected)
-        content.textContent = "Could not load creator notes: " + String(error?.message || error);
-    }
   }
   async function editCharacter(character) {
     try {
@@ -2696,6 +2654,13 @@ ${members.length} character(s) move to “${parentOf(path) || "no folder"}”. N
     }
   }, { threshold: 0 });
   const onPointerDown = (event) => {
+    for (const card of root.querySelectorAll(".icm-notes-open")) {
+      if (event.target instanceof Node && !card.contains(event.target)) {
+        card.classList.remove("icm-notes-open");
+        if (document.activeElement instanceof HTMLElement && card.contains(document.activeElement))
+          document.activeElement.blur();
+      }
+    }
     if (!state.prefs.freezeWhileResizing || frozen)
       return;
     const target = event.target;
@@ -2777,7 +2742,6 @@ ${members.length} character(s) move to “${parentOf(path) || "no folder"}”. N
       for (const cleanup of cardGestures)
         cleanup();
       cardGestures.clear();
-      notesDialog?.close();
       for (const timer of timers)
         clearTimeout(timer);
       document.removeEventListener("keydown", onKey);
@@ -2796,7 +2760,6 @@ ${members.length} character(s) move to “${parentOf(path) || "no folder"}”. N
 
 // src/styles.ts
 var PANEL_CSS = `
-.icm-mobile-notes{margin:auto;width:min(540px,calc(100vw - 24px));max-height:calc(100dvh - 32px);padding:14px;border:1px solid var(--lumiverse-border);border-radius:10px;background:var(--lumiverse-bg-elevated,var(--lumiverse-bg));color:var(--lumiverse-text);box-shadow:0 12px 40px #0003;overflow:auto}.icm-mobile-notes::backdrop{background:#0005}.icm-mobile-notes-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;font:inherit}.icm-mobile-notes-text{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:13px;line-height:1.6}
 
 .icm {
   display: flex; flex-direction: column;

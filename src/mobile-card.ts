@@ -4,7 +4,7 @@ export function bindMobileCard(node: HTMLElement, activate: () => void, notes: (
   let timer: ReturnType<typeof setTimeout> | undefined
   let suppressUntil = 0
   let lastTouch = 0
-  const control = (target: EventTarget | null) => target instanceof Element && !!target.closest('button,a,input,select,textarea,[data-ncm-card-control]')
+  const control = (target: EventTarget | null) => target instanceof Element && !!target.closest('button,a,input,select,textarea,[data-ncm-card-control],.stp-card-tags')
   const clear = () => { clearTimeout(timer); timer = undefined }
   const down = (event: PointerEvent) => {
     if (event.pointerType !== 'touch' && event.pointerType !== 'pen') return

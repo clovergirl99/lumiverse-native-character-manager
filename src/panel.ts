@@ -51,7 +51,6 @@ import {
 } from './prefs'
 import {
   createFolder,
-  getCreatorNotes,
   listCharacters,
   listChats,
   listFavourites,
@@ -152,7 +151,6 @@ export function mountPanel(
   let disposed = false
   let shuffleSeed = Math.floor(Math.random() * 0x100000000)
   const cardGestures = new Set<() => void>()
-  let notesDialog: HTMLDialogElement | null = null
   const timers: ReturnType<typeof setTimeout>[] = []
   /** Filtered+sorted list, keyed by the inputs that produced it. */
   let visibleCache: { key: string; list: CharacterRecord[] } = { key: '', list: [] }
@@ -856,6 +854,7 @@ export function mountPanel(
       body.appendChild(byline)
       row.appendChild(body)
       row.addEventListener('click', (event) => {
+        if (event.target instanceof Element && event.target.closest('.stp-card-tags')) return
         if (state.batch || event.ctrlKey || event.metaKey || event.shiftKey) toggleSelect(character.id)
         else void openChat(character)
       })
@@ -890,6 +889,7 @@ export function mountPanel(
     }
 
     thumb.addEventListener('click', (event) => {
+      if (event.target instanceof Element && event.target.closest('.stp-card-tags')) return
       if (state.batch || event.ctrlKey || event.metaKey || event.shiftKey) toggleSelect(character.id)
       else void openChat(character)
     })
@@ -943,39 +943,8 @@ export function mountPanel(
       else void openChat(character)
     }, () => {
       if (state.batch) return
-      void showCreatorNotes(character, node)
+      node.classList.add('icm-notes-open')
     }))
-  }
-
-  async function showCreatorNotes(character: CharacterRecord, card: HTMLElement): Promise<void> {
-    notesDialog?.close()
-    const dialog = document.createElement('dialog')
-    dialog.className = 'icm-mobile-notes'
-    dialog.setAttribute('aria-label', 'Creator notes for ' + character.name)
-    const head = el('div', 'icm-mobile-notes-head')
-    head.append(el('strong', undefined, character.name))
-    const close = button('Close', 'icm-btn')
-    close.addEventListener('click', () => dialog.close())
-    head.append(close)
-    const content = el('div', 'icm-mobile-notes-text', 'Loading creator notes…')
-    content.setAttribute('role', 'status')
-    dialog.append(head, content)
-    dialog.addEventListener('close', () => { if (notesDialog === dialog) notesDialog = null; dialog.remove() })
-    document.body.append(dialog); notesDialog = dialog; dialog.showModal()
-    try {
-      const existing = card.querySelector<HTMLElement>('.stp-card-notes:not([data-loading="true"])')
-      let text = existing?.textContent?.trim()
-      if (!text) {
-        const raw = await getCreatorNotes(character.id)
-        const parsed = new DOMParser().parseFromString(raw, 'text/html')
-        for (const unsafe of parsed.querySelectorAll('script,style,iframe,object,template')) unsafe.remove()
-        for (const br of parsed.querySelectorAll('br')) br.replaceWith('\n')
-        text = (parsed.body.textContent || '').replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/(?:\*\*|__|~~|\x60{1,3})/g, '').trim()
-      }
-      if (dialog.isConnected) content.textContent = text || 'No creator notes.'
-    } catch (error) {
-      if (dialog.isConnected) content.textContent = 'Could not load creator notes: ' + String((error as Error)?.message || error)
-    }
   }
 
   async function editCharacter(character: CharacterRecord): Promise<void> {
@@ -2401,6 +2370,12 @@ export function mountPanel(
    * it misses.
    */
   const onPointerDown = (event: PointerEvent): void => {
+    for (const card of root.querySelectorAll<HTMLElement>('.icm-notes-open')) {
+      if (event.target instanceof Node && !card.contains(event.target)) {
+        card.classList.remove('icm-notes-open')
+        if (document.activeElement instanceof HTMLElement && card.contains(document.activeElement)) document.activeElement.blur()
+      }
+    }
     if (!state.prefs.freezeWhileResizing || frozen) return
     const target = event.target
     const element = target instanceof HTMLElement ? target : null
@@ -2495,7 +2470,6 @@ export function mountPanel(
       disposed = true
       for (const cleanup of cardGestures) cleanup()
       cardGestures.clear()
-      notesDialog?.close()
       for (const timer of timers) clearTimeout(timer)
       document.removeEventListener('keydown', onKey)
       document.removeEventListener('pointerdown', onPointerDown, true)

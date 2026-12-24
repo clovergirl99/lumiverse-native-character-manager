@@ -1,5 +1,9 @@
 # Native Character Manager
 
+## v1.3.6 — inline mobile creator notes
+
+Holding a character card now reveals its inline creator notes instead of opening a modal dialog. Tapping still opens the chat; tapping outside clears the inline preview. Tag areas no longer trigger card activation, so tags can scroll without opening a chat. No changes to stored folders or preferences.
+
 Ikarus-style organization **inside Lumiverse's existing Characters tab**, with real **Edit character** buttons that open Lumiverse's native editor.
 
 Based on [IkarusV's Character Manager v2.6.1](https://github.com/IkarusV/Ikarus-char-manager-Lumiverse-ext-/tree/6da6ef8459f28d5b810c836bb1706ae2e7dbdbfe), used under the MIT license. This is an independent adaptation, not an official Ikarus release.
@@ -122,3 +126,4 @@ Set `CHROME_PATH` if Chrome is installed in a different location. Set `THEME_CSS
 ## License
 
 MIT. Original folder/panel implementation copyright © 2026 IkarusV; attribution is retained in [LICENSE](LICENSE). Adaptations add native-tab mounting, native editing, theme-compatible markup, user-scoped settings, and reversible lifecycle handling.
+

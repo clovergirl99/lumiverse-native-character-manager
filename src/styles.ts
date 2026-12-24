@@ -9,7 +9,6 @@
  * changing a number.
  */
 export const PANEL_CSS = `
-.icm-mobile-notes{margin:auto;width:min(540px,calc(100vw - 24px));max-height:calc(100dvh - 32px);padding:14px;border:1px solid var(--lumiverse-border);border-radius:10px;background:var(--lumiverse-bg-elevated,var(--lumiverse-bg));color:var(--lumiverse-text);box-shadow:0 12px 40px #0003;overflow:auto}.icm-mobile-notes::backdrop{background:#0005}.icm-mobile-notes-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px;font:inherit}.icm-mobile-notes-text{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:13px;line-height:1.6}
 
 .icm {
   display: flex; flex-direction: column;
@@ -206,4 +205,5 @@ export const PANEL_CSS = `
 .icm.icm-freezing .icm-grid { contain: strict; }
 .icm.icm-freezing .icm-card { content-visibility: hidden; }
 `
+
 

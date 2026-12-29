@@ -1264,10 +1264,11 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
     const face = style.image ? imageFace(style) : fallback?.avatar ? imageFace({ ...style, image: fallback.avatar, focusX: 0.5, focusY: 0, zoom: 1 }) : null;
     if (face && !style.image) {
       const image = face.querySelector("img");
-      image.style.setProperty("object-fit", "contain", "important");
+      image.style.setProperty("object-fit", "fill", "important");
       image.style.setProperty("object-position", "center top", "important");
-      image.style.setProperty("height", "300%", "important");
-      image.style.setProperty("max-height", "none", "important");
+      image.style.setProperty("width", "100%", "important");
+      image.style.setProperty("height", "100%", "important");
+      image.style.setProperty("transform", "none", "important");
     }
     if (face)
       row.appendChild(face);

@@ -203,12 +203,23 @@ export async function setup(ctx: any): Promise<() => void> {
   const observer = new MutationObserver(() => { if (!queued && !disposed) { queued = true; queueMicrotask(scan) } })
   observer.observe(document.body, { subtree: true, childList: true })
   const offs: Array<() => void> = []
+  let activityTimer: ReturnType<typeof setTimeout> | undefined
+  const refreshActivity = () => {
+    clearTimeout(activityTimer)
+    activityTimer = setTimeout(() => {
+      if (!disposed) for (const mount of mounts.values()) void mount.host.refreshChats()
+    }, 200)
+  }
+  for (const name of ['MESSAGE_SENT', 'MESSAGE_EDITED', 'MESSAGE_DELETED', 'MESSAGE_SWIPED', 'GENERATION_ENDED', 'GENERATION_STOPPED', 'CHAT_CREATED', 'CHAT_DELETED', 'CHAT_CHANGED']) {
+    if (ctx.events?.on) offs.push(ctx.events.on(name, refreshActivity))
+  }
   for (const name of ['CHARACTER_CREATED', 'CHARACTER_EDITED', 'CHARACTER_DELETED', 'CHARACTER_DUPLICATED', 'CHARACTER_LIBRARY_CHANGED']) {
     if (ctx.events?.on) offs.push(ctx.events.on(name, () => { for (const mount of mounts.values()) void mount.host.reload() }))
   }
   scan()
   return () => {
     disposed = true; observer.disconnect()
+    clearTimeout(activityTimer)
     for (const mount of [...mounts.values()]) mount.destroy()
     for (const off of offs) off()
     offStyle()

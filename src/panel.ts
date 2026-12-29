@@ -52,7 +52,7 @@ import {
 import {
   createFolder,
   listCharacters,
-  listChats,
+  listChatActivity,
   listFavourites,
   listFolders,
   openCharacterChat,
@@ -78,6 +78,7 @@ export interface PanelHost {
   root: HTMLElement
   paint: () => void
   reload: () => Promise<void>
+  refreshChats: () => Promise<void>
   setCollection: (mode: 'all' | 'favorites') => void
   /** Take over settings that arrived from storage after the panel mounted. */
   adopt: (settings: PanelSettings, prefs: Prefs) => void
@@ -243,29 +244,26 @@ export function mountPanel(
     } finally {
       if (!disposed && revision === reloadRevision) { state.loading = false; paint() }
     }
-    if (!disposed && revision === reloadRevision) void loadChats()
+    if (!disposed && revision === reloadRevision) void refreshChats()
   }
 
-  /** Chat counts and last-used times, in the background, a few at a time. */
-  async function loadChats(): Promise<void> {
-    const wanted = state.characters.map((character) => character.id).filter((id) => !state.chats.has(id))
-    if (!wanted.length) return
-    const queue = [...wanted]
-    const worker = async (): Promise<void> => {
-      for (;;) {
-        const id = queue.shift()
-        if (!id || disposed) return
-        const chats = await listChats(id)
-        state.chats.set(id, {
-          count: chats.length,
-          last: chats[0]?.updatedAt ?? 0,
-          name: chats[0]?.name ?? '',
-        })
-      }
+  let chatRevision = 0
+  let chatRequest: AbortController | undefined
+  /** One paginated scan, rather than a separate request for every character. */
+  async function refreshChats(): Promise<void> {
+    const revision = ++chatRevision
+    chatRequest?.abort()
+    const controller = chatRequest = new AbortController()
+    try {
+      const activity = await listChatActivity(controller.signal)
+      if (disposed || revision !== chatRevision) return
+      state.chats = activity
+      // Timestamps change even when the number of characters/chats stays equal.
+      visibleCache = { key: '', list: [] }
+      paint()
+    } catch (error) {
+      if (!disposed && !controller.signal.aborted) console.warn('[native_character_manager] Could not refresh chat activity', error)
     }
-    // Four at a time: enough to feel instant, not enough to hammer the host.
-    await Promise.all([worker(), worker(), worker(), worker()])
-    if (!disposed) paint()
   }
 
   // ------------------------------------------------------------- the tree ----
@@ -351,7 +349,7 @@ export function mountPanel(
         return diff !== 0 ? diff * dir : a.name.localeCompare(b.name)
       })
     } else {
-      sorted = sortList(list, { sort: state.prefs.sort, direction: state.prefs.direction }, shuffleSeed)
+      sorted = sortList(list, { sort: state.prefs.sort, direction: state.prefs.direction }, shuffleSeed, state.chats)
     }
     visibleCache = { key: signature, list: sorted }
     return sorted
@@ -2443,6 +2441,7 @@ export function mountPanel(
     root,
     paint,
     reload,
+    refreshChats,
     setCollection: (mode) => {
       state.showSettings = false
       state.favouritesOnly = mode === 'favorites'
@@ -2468,6 +2467,7 @@ export function mountPanel(
     },
     destroy: () => {
       disposed = true
+      chatRequest?.abort()
       for (const cleanup of cardGestures) cleanup()
       cardGestures.clear()
       for (const timer of timers) clearTimeout(timer)
@@ -2489,4 +2489,5 @@ export function mountPanel(
 /** Tiny helper kept for readability at the call site. */
 export type PanelSettingsShape = PanelSettings
 export { DEFAULT_PREFS, SORT_FIELDS, VIEW_MODES, CARD_SIZE_MIN, CARD_SIZE_MAX }
+
 

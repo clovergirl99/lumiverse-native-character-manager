@@ -1,5 +1,9 @@
 # Native Character Manager
 
+## v1.3.7 — Recent conversation activity
+
+**Recent** now uses the latest activity across a character's chats and branches, instead of the character card's edit time. Sending a message, generating a reply or swiping refreshes the order automatically. Characters without chats stay after those with activity when sorting newest first.
+
 ## v1.3.6 — inline mobile creator notes
 
 Holding a character card now reveals its inline creator notes instead of opening a modal dialog. Tapping still opens the chat; tapping outside clears the inline preview. Tag areas no longer trigger card activation, so tags can scroll without opening a chat. No changes to stored folders or preferences.
@@ -66,7 +70,7 @@ Default grid cards use rounded full-portrait artwork, circular Edit/Favourite co
 
 Cards with no assigned folder now appear under Unsorted, using the same virtual-folder mapping for counts and card filtering. This also restores cards already moved to no folder; no data migration is needed. The browser check covers moving into/out of Unsorted and reloading.
 
-Choose **Recent** in the sort menu for newest-updated characters first. The toolbar controls share one compact row, with sideways scrolling on narrow drawers. The duplicate tag-filter icon is removed from the visible toolbar; Shared Tag Picker's Tag list still controls filtering. **Card width** is now only in **Panel settings → Layout**, with a labeled slider and live value. Folder height can be increased without enlarging folder-name text.
+Choose **Recent** in the sort menu for characters with the newest chat activity first. The toolbar controls share one compact row, with sideways scrolling on narrow drawers. The duplicate tag-filter icon is removed from the visible toolbar; Shared Tag Picker's Tag list still controls filtering. **Card width** is now only in **Panel settings → Layout**, with a labeled slider and live value. Folder height can be increased without enlarging folder-name text.
 
 ## v1.0.2 — consistent card spacing
 
@@ -126,4 +130,5 @@ Set `CHROME_PATH` if Chrome is installed in a different location. Set `THEME_CSS
 ## License
 
 MIT. Original folder/panel implementation copyright © 2026 IkarusV; attribution is retained in [LICENSE](LICENSE). Adaptations add native-tab mounting, native editing, theme-compatible markup, user-scoped settings, and reversible lifecycle handling.
+
 

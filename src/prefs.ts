@@ -188,7 +188,7 @@ export function matches(character: Filterable, filter: FilterState): boolean {
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
 
 /** Sort a copy; never mutates the input (the panel re-uses its list). */
-export function sortList<T extends Filterable>(items: T[], prefs: Pick<Prefs, 'sort' | 'direction'>, seed = 0): T[] {
+export function sortList<T extends Filterable>(items: T[], prefs: Pick<Prefs, 'sort' | 'direction'>, seed = 0, activity: ReadonlyMap<string, { last: number }> = new Map()): T[] {
   if (prefs.sort === 'random') {
     // Stable per-character ranks keep filtering, pagination and repaints from
     // reshuffling the same library. Only a new seed changes the random order.
@@ -206,7 +206,7 @@ export function sortList<T extends Filterable>(items: T[], prefs: Pick<Prefs, 's
   const sorted = [...items]
   sorted.sort((a, b) => {
     let result = 0
-    if (prefs.sort === 'recent') result = (a.updatedAt || 0) - (b.updatedAt || 0)
+    if (prefs.sort === 'recent') result = (activity.get(a.id)?.last ?? 0) - (activity.get(b.id)?.last ?? 0)
     else if (prefs.sort === 'folder') {
       result = collator.compare(normalizePath(a.folder), normalizePath(b.folder)) || collator.compare(a.name, b.name)
     } else result = collator.compare(a.name, b.name)

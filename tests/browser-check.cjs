@@ -32,6 +32,7 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname.startsWith('/prefs/')) {const k=url.pathname.slice(7); if(req.method==='PUT') settings[k]=JSON.parse(data); return json(settings[k]??null);}
     if (url.pathname.startsWith('/api/v1/settings/nativeCharacterManager.')) {const key=decodeURIComponent(url.pathname.split('/').at(-1));if(req.method==='PUT')accountSettings[key]=JSON.parse(data).value;if(!Object.hasOwn(accountSettings,key)){res.statusCode=404;return json({error:'Not found'})}return json({key,value:accountSettings[key],updated_at:Date.now()})}
     if (url.pathname==='/fixture/gestures') {gestureMode=url.searchParams.get('on')==='true';return json({ok:true});}
+    if (url.pathname==='/api/v1/chats'&&!url.searchParams.has('characterId')) return json({data:[{id:'chat-a',character_id:'a',name:'Latest A',updated_at:100},{id:'chat-b',character_id:'b',name:'Latest B',updated_at:200}],total:2});
     if (url.pathname==='/api/v1/chats'&&gestureMode) return json({data:[{id:'chat-'+url.searchParams.get('characterId'),name:'Latest',updated_at:100}],total:1});
     if (req.method !== 'GET') writes.push({path:url.pathname,body:data});
     if (url.pathname === '/api/v1/characters') return json({data:cards,total:cards.length});
@@ -405,3 +406,4 @@ const server = http.createServer(async (req, res) => {
     }
   } finally { await browser.close(); server.close(); }
 })().catch(error=>{console.error(error);server.close();process.exitCode=1});
+

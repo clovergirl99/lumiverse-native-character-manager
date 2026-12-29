@@ -409,7 +409,7 @@ function matches(character, filter) {
   return words.every((word) => haystack.includes(word));
 }
 var collator2 = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
-function sortList(items, prefs, seed = 0) {
+function sortList(items, prefs, seed = 0, activity = new Map) {
   if (prefs.sort === "random") {
     const rank = (id) => {
       let hash = seed | 0;
@@ -427,7 +427,7 @@ function sortList(items, prefs, seed = 0) {
   sorted.sort((a, b) => {
     let result = 0;
     if (prefs.sort === "recent")
-      result = (a.updatedAt || 0) - (b.updatedAt || 0);
+      result = (activity.get(a.id)?.last ?? 0) - (activity.get(b.id)?.last ?? 0);
     else if (prefs.sort === "folder") {
       result = collator2.compare(normalizePath(a.folder), normalizePath(b.folder)) || collator2.compare(a.name, b.name);
     } else
@@ -596,6 +596,38 @@ async function setFavourite(id, favourite) {
   await request("/settings/favorites", { method: "PUT", body: JSON.stringify({ value: next }) });
   return favourite;
 }
+async function listChatActivity(signal) {
+  const activity = new Map;
+  const seen = new Set;
+  let offset = 0;
+  for (let page = 0;page < 1000; page++) {
+    const batch = await request(`/chats?limit=200&offset=${offset}`, signal ? { signal } : {});
+    const rows = batch?.data ?? [];
+    if (!rows.length)
+      break;
+    let added = 0;
+    for (const chat of rows) {
+      if (typeof chat.id !== "string" || seen.has(chat.id))
+        continue;
+      seen.add(chat.id);
+      added++;
+      const id = chat.character_id;
+      if (typeof id !== "string" || !id || chat.metadata?.group)
+        continue;
+      const previous = activity.get(id) ?? { count: 0, last: 0, name: "" };
+      const time = typeof chat.updated_at === "number" && Number.isFinite(chat.updated_at) ? chat.updated_at : 0;
+      activity.set(id, {
+        count: previous.count + 1,
+        last: Math.max(previous.last, time),
+        name: time >= previous.last && typeof chat.name === "string" ? chat.name : previous.name
+      });
+    }
+    offset += rows.length;
+    if (!added || (typeof batch.total === "number" ? offset >= batch.total : rows.length < (batch.limit ?? 200)))
+      break;
+  }
+  return activity;
+}
 async function listChats(characterId, signal) {
   try {
     const page = await request(`/chats?characterId=${encodeURIComponent(characterId)}&limit=50`, signal ? { signal } : {});
@@ -762,29 +794,25 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       }
     }
     if (!disposed && revision === reloadRevision)
-      loadChats();
+      refreshChats();
   }
-  async function loadChats() {
-    const wanted = state.characters.map((character) => character.id).filter((id) => !state.chats.has(id));
-    if (!wanted.length)
-      return;
-    const queue = [...wanted];
-    const worker = async () => {
-      for (;; ) {
-        const id = queue.shift();
-        if (!id || disposed)
-          return;
-        const chats = await listChats(id);
-        state.chats.set(id, {
-          count: chats.length,
-          last: chats[0]?.updatedAt ?? 0,
-          name: chats[0]?.name ?? ""
-        });
-      }
-    };
-    await Promise.all([worker(), worker(), worker(), worker()]);
-    if (!disposed)
+  let chatRevision = 0;
+  let chatRequest;
+  async function refreshChats() {
+    const revision = ++chatRevision;
+    chatRequest?.abort();
+    const controller = chatRequest = new AbortController;
+    try {
+      const activity = await listChatActivity(controller.signal);
+      if (disposed || revision !== chatRevision)
+        return;
+      state.chats = activity;
+      visibleCache = { key: "", list: [] };
       paint();
+    } catch (error) {
+      if (!disposed && !controller.signal.aborted)
+        console.warn("[native_character_manager] Could not refresh chat activity", error);
+    }
   }
   function materialise(characters) {
     const map = state.settings.assignments;
@@ -854,7 +882,7 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
         return diff !== 0 ? diff * dir : a.name.localeCompare(b.name);
       });
     } else {
-      sorted = sortList(list, { sort: state.prefs.sort, direction: state.prefs.direction }, shuffleSeed);
+      sorted = sortList(list, { sort: state.prefs.sort, direction: state.prefs.direction }, shuffleSeed, state.chats);
     }
     visibleCache = { key: signature, list: sorted };
     return sorted;
@@ -2722,6 +2750,7 @@ ${members.length} character(s) move to “${parentOf(path) || "no folder"}”. N
     root,
     paint,
     reload,
+    refreshChats,
     setCollection: (mode) => {
       state.showSettings = false;
       state.favouritesOnly = mode === "favorites";
@@ -2739,6 +2768,7 @@ ${members.length} character(s) move to “${parentOf(path) || "no folder"}”. N
     },
     destroy: () => {
       disposed = true;
+      chatRequest?.abort();
       for (const cleanup of cardGestures)
         cleanup();
       cardGestures.clear();
@@ -3235,6 +3265,19 @@ async function setup(ctx) {
   });
   observer.observe(document.body, { subtree: true, childList: true });
   const offs = [];
+  let activityTimer;
+  const refreshActivity = () => {
+    clearTimeout(activityTimer);
+    activityTimer = setTimeout(() => {
+      if (!disposed)
+        for (const mount of mounts.values())
+          mount.host.refreshChats();
+    }, 200);
+  };
+  for (const name of ["MESSAGE_SENT", "MESSAGE_EDITED", "MESSAGE_DELETED", "MESSAGE_SWIPED", "GENERATION_ENDED", "GENERATION_STOPPED", "CHAT_CREATED", "CHAT_DELETED", "CHAT_CHANGED"]) {
+    if (ctx.events?.on)
+      offs.push(ctx.events.on(name, refreshActivity));
+  }
   for (const name of ["CHARACTER_CREATED", "CHARACTER_EDITED", "CHARACTER_DELETED", "CHARACTER_DUPLICATED", "CHARACTER_LIBRARY_CHANGED"]) {
     if (ctx.events?.on)
       offs.push(ctx.events.on(name, () => {
@@ -3246,6 +3289,7 @@ async function setup(ctx) {
   return () => {
     disposed = true;
     observer.disconnect();
+    clearTimeout(activityTimer);
     for (const mount of [...mounts.values()])
       mount.destroy();
     for (const off of offs)

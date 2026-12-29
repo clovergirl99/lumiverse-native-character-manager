@@ -193,7 +193,9 @@ eq('Unsorted excludes cards filed elsewhere', matchesFolder(
   // Sorting: names sort naturally, so 2 comes before 10.
   eq('names sort numerically', sortList(characters, { sort: 'name', direction: 'asc' }).map((c) => c.name), ['Amelia', 'Boruto', 'Naruto 2', 'Naruto 10'])
   eq('descending reverses it', sortList(characters, { sort: 'name', direction: 'desc' }).map((c) => c.name), ['Naruto 10', 'Naruto 2', 'Boruto', 'Amelia'])
-  eq('recent sorts by time', sortList(characters, { sort: 'recent', direction: 'desc' }).map((c) => c.id), ['d', 'a', 'c', 'b'])
+  eq('recent sorts by chat activity rather than character edits', sortList(characters, { sort: 'recent', direction: 'desc' }, 0,
+    new Map([['a', { last: 100 }], ['b', { last: 400 }], ['c', { last: 300 }], ['d', { last: 200 }]]),
+  ).map((c) => c.id), ['b', 'c', 'd', 'a'])
   eq('sorting never mutates the input', characters.map((c) => c.id), ['a', 'b', 'c', 'd'])
 
   // Filtering: folder scope includes the subtree, which is what "in Anime" means.

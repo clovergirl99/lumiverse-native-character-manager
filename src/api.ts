@@ -246,6 +246,43 @@ export interface ChatSummary {
   updatedAt: number
 }
 
+export interface CharacterChatActivity {
+  count: number
+  last: number
+  name: string
+}
+
+/** Latest conversation activity across every parent chat and branch. */
+export async function listChatActivity(signal?: AbortSignal): Promise<Map<string, CharacterChatActivity>> {
+  const activity = new Map<string, CharacterChatActivity>()
+  const seen = new Set<string>()
+  let offset = 0
+  for (let page = 0; page < 1000; page++) {
+    const batch = await request<{ data?: Array<Record<string, any>>; total?: number; limit?: number }>(
+      `/chats?limit=200&offset=${offset}`, signal ? { signal } : {},
+    )
+    const rows = batch?.data ?? []
+    if (!rows.length) break
+    let added = 0
+    for (const chat of rows) {
+      if (typeof chat.id !== 'string' || seen.has(chat.id)) continue
+      seen.add(chat.id); added++
+      const id = chat.character_id
+      if (typeof id !== 'string' || !id || chat.metadata?.group) continue
+      const previous = activity.get(id) ?? { count: 0, last: 0, name: '' }
+      const time = typeof chat.updated_at === 'number' && Number.isFinite(chat.updated_at) ? chat.updated_at : 0
+      activity.set(id, {
+        count: previous.count + 1,
+        last: Math.max(previous.last, time),
+        name: time >= previous.last && typeof chat.name === 'string' ? chat.name : previous.name,
+      })
+    }
+    offset += rows.length
+    if (!added || (typeof batch.total === 'number' ? offset >= batch.total : rows.length < (batch.limit ?? 200))) break
+  }
+  return activity
+}
+
 /** A character's chats, newest first. */
 export async function listChats(characterId: string, signal?: AbortSignal): Promise<ChatSummary[]> {
   try {

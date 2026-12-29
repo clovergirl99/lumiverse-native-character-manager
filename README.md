@@ -1,5 +1,9 @@
 # Native Character Manager
 
+## v1.3.8 — automatic folder banners
+
+Folders without an uploaded banner use the first available character avatar in their current card order, with `object-fit: cover` and `object-position: center top`. Direct members take priority; a parent containing only subfolders can use its first descendant. Empty folders keep their plain appearance. Custom banners retain their saved focus and zoom. Automatic banners are derived from the folder contents without writing or replacing any saved folder style.
+
 ## v1.3.7 — Recent conversation activity
 
 **Recent** now uses the latest activity across a character's chats and branches, instead of the character card's edit time. Sending a message, generating a reply or swiping refreshes the order automatically. Characters without chats stay after those with activity when sorting newest first.

@@ -339,20 +339,21 @@ export function mountPanel(
       favourites: state.favourites,
     }
     const list = state.cards.filter((character) => matches(character, filter))
-    // `most_chats` is not a character field (it lives in the chat counts), so it
-    // sorts here and skips the generic pass; everything else uses sortList.
-    let sorted: CharacterRecord[]
+    const sorted = orderCharacters(list)
+    visibleCache = { key: signature, list: sorted }
+    return sorted
+  }
+
+  /** Share the card order with automatic folder banners. */
+  function orderCharacters(list: CharacterRecord[]): CharacterRecord[] {
     if (state.prefs.sort === 'most_chats') {
       const dir = state.prefs.direction === 'desc' ? -1 : 1
-      sorted = [...list].sort((a, b) => {
+      return [...list].sort((a, b) => {
         const diff = (state.chats.get(a.id)?.count ?? 0) - (state.chats.get(b.id)?.count ?? 0)
         return diff !== 0 ? diff * dir : a.name.localeCompare(b.name)
       })
-    } else {
-      sorted = sortList(list, { sort: state.prefs.sort, direction: state.prefs.direction }, shuffleSeed, state.chats)
     }
-    visibleCache = { key: signature, list: sorted }
-    return sorted
+    return sortList(list, { sort: state.prefs.sort, direction: state.prefs.direction }, shuffleSeed, state.chats)
   }
 
   function changeSort(sort: SortField): void {
@@ -711,7 +712,8 @@ export function mountPanel(
     // New folder lives in the breadcrumb so it does not take up a folder row.
     if (!state.query) {
       const list = el('div', 'icm-folderlist icm-pad')
-      for (const node of children) list.appendChild(folderRow(node))
+      const bannerCharacters = children.length ? orderCharacters(state.cards) : []
+      for (const node of children) list.appendChild(folderRow(node, bannerCharacters))
       root.appendChild(list)
     }
 
@@ -737,7 +739,7 @@ export function mountPanel(
     if (windowed) root.appendChild(pager(list.length, pageSize))
   }
 
-  function folderRow(node: FolderNode): HTMLElement {
+  function folderRow(node: FolderNode, bannerCharacters: CharacterRecord[]): HTMLElement {
     const style = styleOf(state.settings.styles, node.path)
     const row = el('div', 'icm-frow')
     row.style.setProperty('--icm-icon-size', `${folderIconSize(style.iconSize, state.prefs.folderScale)}px`)
@@ -764,12 +766,16 @@ export function mountPanel(
     const name = el('span', 'icm-fname', node.name)
     if (style.color) name.style.color = style.color
 
-    // The banner sits behind the row. Focus and zoom are what make it useful:
-    // a full character shot can be pushed up to the face instead of showing a
-    // random slice of shoulder.
+    // Custom artwork keeps its crop. Otherwise use the first avatar in this
+    // folder's card order; parents with only subfolders can use a descendant.
+    const fallback = style.image ? undefined : (
+      bannerCharacters.find(character => character.avatar && pathKey(homeFolder(character.folder)) === pathKey(node.path))
+      || bannerCharacters.find(character => character.avatar && isInside(homeFolder(character.folder), node.path))
+    )
     const face = style.image
       ? imageFace(style)
-      : null
+      : fallback?.avatar ? imageFace({ ...style, image: fallback.avatar, focusX: 0.5, focusY: 0, zoom: 1 }) : null
+    if (face && !style.image) face.querySelector('img')!.style.objectPosition = 'center top'
     if (face) row.appendChild(face)
 
     open.append(name, el('span', 'icm-count', String(node.total)))

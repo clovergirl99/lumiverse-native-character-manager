@@ -874,18 +874,19 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       favourites: state.favourites
     };
     const list = state.cards.filter((character) => matches(character, filter));
-    let sorted;
+    const sorted = orderCharacters(list);
+    visibleCache = { key: signature, list: sorted };
+    return sorted;
+  }
+  function orderCharacters(list) {
     if (state.prefs.sort === "most_chats") {
       const dir = state.prefs.direction === "desc" ? -1 : 1;
-      sorted = [...list].sort((a, b) => {
+      return [...list].sort((a, b) => {
         const diff = (state.chats.get(a.id)?.count ?? 0) - (state.chats.get(b.id)?.count ?? 0);
         return diff !== 0 ? diff * dir : a.name.localeCompare(b.name);
       });
-    } else {
-      sorted = sortList(list, { sort: state.prefs.sort, direction: state.prefs.direction }, shuffleSeed, state.chats);
     }
-    visibleCache = { key: signature, list: sorted };
-    return sorted;
+    return sortList(list, { sort: state.prefs.sort, direction: state.prefs.direction }, shuffleSeed, state.chats);
   }
   function changeSort(sort) {
     if (sort === "random")
@@ -1213,8 +1214,9 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
     const children = here === null ? [] : trail.length ? trail[trail.length - 1].children : nodes;
     if (!state.query) {
       const list = el("div", "icm-folderlist icm-pad");
+      const bannerCharacters = children.length ? orderCharacters(state.cards) : [];
       for (const node of children)
-        list.appendChild(folderRow(node));
+        list.appendChild(folderRow(node, bannerCharacters));
       root.appendChild(list);
     }
     const browsingRoot = !state.query && !here && children.length > 0;
@@ -1235,7 +1237,7 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
     if (windowed)
       root.appendChild(pager(list.length, pageSize));
   }
-  function folderRow(node) {
+  function folderRow(node, bannerCharacters) {
     const style = styleOf(state.settings.styles, node.path);
     const row = el("div", "icm-frow");
     row.style.setProperty("--icm-icon-size", `${folderIconSize(style.iconSize, state.prefs.folderScale)}px`);
@@ -1258,7 +1260,10 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
     const name = el("span", "icm-fname", node.name);
     if (style.color)
       name.style.color = style.color;
-    const face = style.image ? imageFace(style) : null;
+    const fallback = style.image ? undefined : bannerCharacters.find((character) => character.avatar && pathKey(homeFolder(character.folder)) === pathKey(node.path)) || bannerCharacters.find((character) => character.avatar && isInside(homeFolder(character.folder), node.path));
+    const face = style.image ? imageFace(style) : fallback?.avatar ? imageFace({ ...style, image: fallback.avatar, focusX: 0.5, focusY: 0, zoom: 1 }) : null;
+    if (face && !style.image)
+      face.querySelector("img").style.objectPosition = "center top";
     if (face)
       row.appendChild(face);
     open.append(name, el("span", "icm-count", String(node.total)));

@@ -1266,6 +1266,8 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       const image = face.querySelector("img");
       image.style.setProperty("object-fit", "contain", "important");
       image.style.setProperty("object-position", "center top", "important");
+      image.style.setProperty("height", "300%", "important");
+      image.style.setProperty("max-height", "none", "important");
     }
     if (face)
       row.appendChild(face);

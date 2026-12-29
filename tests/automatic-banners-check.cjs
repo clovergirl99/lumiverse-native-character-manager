@@ -31,6 +31,10 @@ try{for(const width of[390,1100]){
  assert.equal(await banner('Stories').evaluate(e=>e.style.objectPosition),'center top');
  assert.equal(await banner('Stories').evaluate(e=>getComputedStyle(e).objectFit),'contain');
  assert.equal(await banner('Stories').evaluate(e=>e.style.transform),'scale(1)');
+ await banner('Stories').evaluate(image=>image.decode());
+ const crop=await banner('Stories').evaluate(image=>({height:image.getBoundingClientRect().height,row:image.parentElement.getBoundingClientRect().height,width:Math.min(image.clientWidth/image.naturalWidth,image.clientHeight/image.naturalHeight)*image.naturalWidth,rowWidth:image.parentElement.clientWidth}));
+ assert.ok(Math.abs(crop.height-crop.row*3)<1,'medium crop scales with row height');
+ assert.ok(crop.width>crop.row&&crop.width<crop.rowWidth*.75,'portrait is larger than a thumbnail without filling the banner');
  assert.equal(await banner('Parent').getAttribute('src'),cards.find(c=>c.id==='child').avatar_url);
  assert.equal(await banner('Unsorted').getAttribute('src'),cards.find(c=>c.id==='loose').avatar_url);
  assert.equal(await row('Empty').locator('.icm-fface').count(),0);

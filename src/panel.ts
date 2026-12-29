@@ -777,10 +777,12 @@ export function mountPanel(
       : fallback?.avatar ? imageFace({ ...style, image: fallback.avatar, focusX: 0.5, focusY: 0, zoom: 1 }) : null
     if (face && !style.image) {
       const image = face.querySelector('img')!
-      // A portrait must fit the short row, rather than being enlarged to its
-      // full width and cropping away nearly the whole character.
+      // A medium portrait crop: three row-heights shows the head and upper
+      // body at a readable size without scaling to the full banner width.
       image.style.setProperty('object-fit', 'contain', 'important')
       image.style.setProperty('object-position', 'center top', 'important')
+      image.style.setProperty('height', '300%', 'important')
+      image.style.setProperty('max-height', 'none', 'important')
     }
     if (face) row.appendChild(face)
 

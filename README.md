@@ -1,5 +1,9 @@
 # Native Character Manager
 
+## v1.3.10 — medium automatic portrait crop
+
+Automatic folder avatars now use a top-center portrait crop at three times the folder row's height. This makes the portrait larger than a full-height thumbnail while avoiding the extreme enlargement caused by filling a wide banner. Uploaded banner crops are unchanged.
+
 ## v1.3.9 — fit automatic portraits without cropping
 
 Automatic avatar banners now use `object-fit: contain` with a top-center position. The portrait fits the folder row's height instead of being enlarged to fill the entire wide banner. Custom uploaded banners retain their original cover, focus and zoom settings.

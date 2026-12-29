@@ -1,8 +1,12 @@
 # Native Character Manager
 
+## v1.3.9 — fit automatic portraits without cropping
+
+Automatic avatar banners now use `object-fit: contain` with a top-center position. The portrait fits the folder row's height instead of being enlarged to fill the entire wide banner. Custom uploaded banners retain their original cover, focus and zoom settings.
+
 ## v1.3.8 — automatic folder banners
 
-Folders without an uploaded banner use the first available character avatar in their current card order, with `object-fit: cover` and `object-position: center top`. Direct members take priority; a parent containing only subfolders can use its first descendant. Empty folders keep their plain appearance. Custom banners retain their saved focus and zoom. Automatic banners are derived from the folder contents without writing or replacing any saved folder style.
+Folders without an uploaded banner use the first available character avatar in their current card order, positioned at the top center. Direct members take priority; a parent containing only subfolders can use its first descendant. Empty folders keep their plain appearance. Custom banners retain their saved focus and zoom. Automatic banners are derived from the folder contents without writing or replacing any saved folder style.
 
 ## v1.3.7 — Recent conversation activity
 

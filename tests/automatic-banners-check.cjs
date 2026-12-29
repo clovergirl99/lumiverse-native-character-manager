@@ -29,7 +29,7 @@ try{for(const width of[390,1100]){
  await banner('Stories').waitFor();
  assert.equal(await banner('Stories').getAttribute('src'),cards[0].avatar_url);
  assert.equal(await banner('Stories').evaluate(e=>e.style.objectPosition),'center top');
- assert.equal(await banner('Stories').evaluate(e=>getComputedStyle(e).objectFit),'cover');
+ assert.equal(await banner('Stories').evaluate(e=>getComputedStyle(e).objectFit),'contain');
  assert.equal(await banner('Stories').evaluate(e=>e.style.transform),'scale(1)');
  assert.equal(await banner('Parent').getAttribute('src'),cards.find(c=>c.id==='child').avatar_url);
  assert.equal(await banner('Unsorted').getAttribute('src'),cards.find(c=>c.id==='loose').avatar_url);
@@ -37,6 +37,7 @@ try{for(const width of[390,1100]){
  assert.equal(await banner('Custom').getAttribute('src'),image('cyan'));
  assert.equal(await banner('Custom').evaluate(e=>e.style.objectPosition),'20% 70%');
  assert.equal(await banner('Custom').evaluate(e=>e.style.transform),'scale(1.4)');
+ assert.equal(await banner('Custom').evaluate(e=>getComputedStyle(e).objectFit),'cover');
  assert.equal(writes,0,'fallback banners do not write settings');
  await page.locator('select[title="Sort by"]').selectOption('recent');
  await page.waitForFunction(src=>[...document.querySelectorAll('.icm-frow')].find(e=>e.querySelector('.icm-fname')?.textContent==='Stories')?.querySelector('.icm-fface img')?.src===src,cards[1].avatar_url);

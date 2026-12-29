@@ -775,7 +775,13 @@ export function mountPanel(
     const face = style.image
       ? imageFace(style)
       : fallback?.avatar ? imageFace({ ...style, image: fallback.avatar, focusX: 0.5, focusY: 0, zoom: 1 }) : null
-    if (face && !style.image) face.querySelector('img')!.style.objectPosition = 'center top'
+    if (face && !style.image) {
+      const image = face.querySelector('img')!
+      // A portrait must fit the short row, rather than being enlarged to its
+      // full width and cropping away nearly the whole character.
+      image.style.setProperty('object-fit', 'contain', 'important')
+      image.style.setProperty('object-position', 'center top', 'important')
+    }
     if (face) row.appendChild(face)
 
     open.append(name, el('span', 'icm-count', String(node.total)))

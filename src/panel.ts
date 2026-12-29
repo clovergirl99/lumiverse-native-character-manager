@@ -344,7 +344,7 @@ export function mountPanel(
     return sorted
   }
 
-  /** Share the card order with automatic folder banners. */
+  /** Order character cards without mutating the library. */
   function orderCharacters(list: CharacterRecord[]): CharacterRecord[] {
     if (state.prefs.sort === 'most_chats') {
       const dir = state.prefs.direction === 'desc' ? -1 : 1
@@ -712,8 +712,7 @@ export function mountPanel(
     // New folder lives in the breadcrumb so it does not take up a folder row.
     if (!state.query) {
       const list = el('div', 'icm-folderlist icm-pad')
-      const bannerCharacters = children.length ? orderCharacters(state.cards) : []
-      for (const node of children) list.appendChild(folderRow(node, bannerCharacters))
+      for (const node of children) list.appendChild(folderRow(node))
       root.appendChild(list)
     }
 
@@ -739,7 +738,7 @@ export function mountPanel(
     if (windowed) root.appendChild(pager(list.length, pageSize))
   }
 
-  function folderRow(node: FolderNode, bannerCharacters: CharacterRecord[]): HTMLElement {
+  function folderRow(node: FolderNode): HTMLElement {
     const style = styleOf(state.settings.styles, node.path)
     const row = el('div', 'icm-frow')
     row.style.setProperty('--icm-icon-size', `${folderIconSize(style.iconSize, state.prefs.folderScale)}px`)
@@ -766,25 +765,8 @@ export function mountPanel(
     const name = el('span', 'icm-fname', node.name)
     if (style.color) name.style.color = style.color
 
-    // Custom artwork keeps its crop. Otherwise use the first avatar in this
-    // folder's card order; parents with only subfolders can use a descendant.
-    const fallback = style.image ? undefined : (
-      bannerCharacters.find(character => character.avatar && pathKey(homeFolder(character.folder)) === pathKey(node.path))
-      || bannerCharacters.find(character => character.avatar && isInside(homeFolder(character.folder), node.path))
-    )
-    const face = style.image
-      ? imageFace(style)
-      : fallback?.avatar ? imageFace({ ...style, image: fallback.avatar, focusX: 0.5, focusY: 0, zoom: 1 }) : null
-    if (face && !style.image) {
-      const image = face.querySelector('img')!
-      // Fill the whole banner while keeping the full portrait visible. The
-      // image intentionally stretches to the row instead of being cropped.
-      image.style.setProperty('object-fit', 'fill', 'important')
-      image.style.setProperty('object-position', 'center top', 'important')
-      image.style.setProperty('width', '100%', 'important')
-      image.style.setProperty('height', '100%', 'important')
-      image.style.setProperty('transform', 'none', 'important')
-    }
+    // Only explicitly assigned folder artwork is shown as a banner.
+    const face = style.image ? imageFace(style) : null
     if (face) row.appendChild(face)
 
     open.append(name, el('span', 'icm-count', String(node.total)))

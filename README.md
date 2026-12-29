@@ -1,5 +1,9 @@
 # Native Character Manager
 
+## v1.3.12 — remove automatic avatar banners
+
+Folder rows now show only banners you explicitly assign. Character avatars are no longer used as fallback banners. Existing custom banners, crops, icons, colors and saved settings are preserved.
+
 ## v1.3.11 — stretch automatic avatars across the banner
 
 Automatic avatar banners show the full image stretched across the entire folder row using `object-fit: fill`. This keeps the whole portrait visible with no cropped edges or unfilled sides. Custom uploaded banners retain their saved crop and zoom.

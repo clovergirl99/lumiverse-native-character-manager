@@ -1214,9 +1214,8 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
     const children = here === null ? [] : trail.length ? trail[trail.length - 1].children : nodes;
     if (!state.query) {
       const list = el("div", "icm-folderlist icm-pad");
-      const bannerCharacters = children.length ? orderCharacters(state.cards) : [];
       for (const node of children)
-        list.appendChild(folderRow(node, bannerCharacters));
+        list.appendChild(folderRow(node));
       root.appendChild(list);
     }
     const browsingRoot = !state.query && !here && children.length > 0;
@@ -1237,7 +1236,7 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
     if (windowed)
       root.appendChild(pager(list.length, pageSize));
   }
-  function folderRow(node, bannerCharacters) {
+  function folderRow(node) {
     const style = styleOf(state.settings.styles, node.path);
     const row = el("div", "icm-frow");
     row.style.setProperty("--icm-icon-size", `${folderIconSize(style.iconSize, state.prefs.folderScale)}px`);
@@ -1260,16 +1259,7 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
     const name = el("span", "icm-fname", node.name);
     if (style.color)
       name.style.color = style.color;
-    const fallback = style.image ? undefined : bannerCharacters.find((character) => character.avatar && pathKey(homeFolder(character.folder)) === pathKey(node.path)) || bannerCharacters.find((character) => character.avatar && isInside(homeFolder(character.folder), node.path));
-    const face = style.image ? imageFace(style) : fallback?.avatar ? imageFace({ ...style, image: fallback.avatar, focusX: 0.5, focusY: 0, zoom: 1 }) : null;
-    if (face && !style.image) {
-      const image = face.querySelector("img");
-      image.style.setProperty("object-fit", "fill", "important");
-      image.style.setProperty("object-position", "center top", "important");
-      image.style.setProperty("width", "100%", "important");
-      image.style.setProperty("height", "100%", "important");
-      image.style.setProperty("transform", "none", "important");
-    }
+    const face = style.image ? imageFace(style) : null;
     if (face)
       row.appendChild(face);
     open.append(name, el("span", "icm-count", String(node.total)));

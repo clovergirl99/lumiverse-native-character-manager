@@ -11,6 +11,8 @@ import {
   bannerTransform,
   folderBannerCharacters,
   folderBannerImage,
+  normalizeFolderHeight,
+  effectiveFolderHeight,
   depthOf,
   findNode,
   flatten,
@@ -37,6 +39,11 @@ function check(name: string, ok: boolean): void { test(name, () => { expect(ok).
 function eq(name: string, got: unknown, want: unknown): void { test(name, () => { expect(got).toEqual(want) }) }
 
 eq('custom icon sizes are independent of folder height', folderIconSize(48, 3), 48)
+eq('manual folder heights are bounded and optional', [normalizeFolderHeight(undefined),normalizeFolderHeight(NaN),normalizeFolderHeight(2),normalizeFolderHeight(900),normalizeFolderHeight(123.6)], [undefined,undefined,24,600,124])
+eq('synchronized height takes priority without changing individual height', effectiveFolderHeight({height:84},120),120)
+eq('individual height returns when sync is disabled',effectiveFolderHeight({height:84}),84)
+eq('height-only folder styles are retained',sanitizePanelSettings({styles:setStyle({},'Plain',{height:96})}).styles.plain.height,96)
+eq('global synchronized height survives normalization',sanitizePanelSettings({syncedFolderHeight:132}).syncedFolderHeight,132)
 const bannerMembers = [
   {id:'nested',name:'Same',folder:'Parent/Child/Deep',avatar:'/nested.png'},
   {id:'direct',name:'Same',folder:'Parent',avatar:'/direct.png'},

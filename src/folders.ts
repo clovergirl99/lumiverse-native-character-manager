@@ -25,6 +25,8 @@ export interface FolderNode {
 }
 
 export interface FolderStyle {
+  /** Explicit row height in pixels; absent uses the normal theme/global size. */
+  height?: number
   icon?: string
   color?: string
   /** A data URL for the folder's own banner, drawn behind its row. */
@@ -52,6 +54,14 @@ export interface FolderStyle {
 }
 
 export const ICON_SIZE_MIN = 12
+export const FOLDER_HEIGHT_MIN = 24
+export const FOLDER_HEIGHT_MAX = 600
+export function normalizeFolderHeight(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.round(Math.min(FOLDER_HEIGHT_MAX, Math.max(FOLDER_HEIGHT_MIN, value))) : undefined
+}
+export function effectiveFolderHeight(style: FolderStyle, synced?: number): number | undefined {
+  return normalizeFolderHeight(synced) ?? normalizeFolderHeight(style.height)
+}
 function bannerMode(value: unknown): FolderStyle['bannerMode'] {
   return value === 'none' || value === 'upload' || value === 'first' || value === 'character' ? value : undefined
 }
@@ -103,6 +113,8 @@ export interface PanelSettings {
    */
   assignments: Record<string, string>
   styles: Record<string, FolderStyle>
+  /** When set, every folder (including new/nested folders) uses this height. */
+  syncedFolderHeight?: number
   /** Collapsed paths, lower-cased. */
   collapsed: string[]
   /** Parent folders that also display cards from every nested level. */
@@ -298,6 +310,7 @@ export function setStyle(
   const mode = bannerMode(style.bannerMode)
   const hasBanner = Boolean(image || mode === 'first' || mode === 'character')
   const iconImage = dataImage(style.iconImage)
+  const height = normalizeFolderHeight(style.height)
   const rawOpacity = Number(style.opacity)
   const opacity = Number.isFinite(rawOpacity)
     ? Math.min(FACE_OPACITY_MAX, Math.max(FACE_OPACITY_MIN, rawOpacity))
@@ -306,9 +319,10 @@ export function setStyle(
   const focusY = fraction(style.focusY, 0.5)
   const rawZoom = Number(style.zoom)
   const zoom = Number.isFinite(rawZoom) ? Math.min(FACE_ZOOM_MAX, Math.max(FACE_ZOOM_MIN, rawZoom)) : FACE_ZOOM_MIN
-  if (!icon && !color && !hasBanner && !iconImage) delete next[key]
+  if (!icon && !color && !hasBanner && !iconImage && height === undefined) delete next[key]
   else {
     next[key] = {
+      ...(height !== undefined ? {height} : {}),
       ...(icon ? { icon } : {}),
       ...(color ? { color } : {}),
       ...(hasBanner ? { ...(image ? {image} : {}), opacity, focusX, focusY, zoom,
@@ -403,14 +417,16 @@ export function sanitizePanelSettings(raw: unknown): PanelSettings {
       const mode = bannerMode(record.bannerMode)
       const hasBanner = Boolean(image || mode === 'first' || mode === 'character')
       const iconImage = dataImage(record.iconImage)
+      const height = normalizeFolderHeight(record.height)
       const rawOpacity = Number(record.opacity)
       const opacity = Number.isFinite(rawOpacity)
         ? Math.min(FACE_OPACITY_MAX, Math.max(FACE_OPACITY_MIN, rawOpacity))
         : DEFAULT_FACE_OPACITY
       const rawZoom = Number(record.zoom)
       const zoom = Number.isFinite(rawZoom) ? Math.min(FACE_ZOOM_MAX, Math.max(FACE_ZOOM_MIN, rawZoom)) : FACE_ZOOM_MIN
-      if (key && (icon || color || hasBanner || iconImage)) {
+      if (key && (icon || color || hasBanner || iconImage || height !== undefined)) {
         styles[key.toLowerCase()] = {
+          ...(height !== undefined ? {height} : {}),
           ...(icon ? { icon } : {}),
           ...(color ? { color } : {}),
           ...(hasBanner
@@ -443,6 +459,7 @@ export function sanitizePanelSettings(raw: unknown): PanelSettings {
     emptyFolders: strings(src.emptyFolders).map(normalizePath).filter(Boolean),
     assignments: assignmentsOf(src.assignments),
     styles,
+    ...(normalizeFolderHeight(src.syncedFolderHeight) !== undefined ? {syncedFolderHeight: normalizeFolderHeight(src.syncedFolderHeight)} : {}),
     collapsed: strings(src.collapsed).map((v) => v.toLowerCase()),
     includeSubfolderCards: [...new Set(strings(src.includeSubfolderCards).map(pathKey).filter(Boolean))],
     current: typeof src.current === 'string' ? normalizePath(src.current) : '',

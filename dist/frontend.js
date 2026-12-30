@@ -85,6 +85,14 @@ function bindMobileCard(node, activate, notes) {
 
 // src/folders.ts
 var ICON_SIZE_MIN = 12;
+var FOLDER_HEIGHT_MIN = 24;
+var FOLDER_HEIGHT_MAX = 600;
+function normalizeFolderHeight(value) {
+  return typeof value === "number" && Number.isFinite(value) ? Math.round(Math.min(FOLDER_HEIGHT_MAX, Math.max(FOLDER_HEIGHT_MIN, value))) : undefined;
+}
+function effectiveFolderHeight(style, synced) {
+  return normalizeFolderHeight(synced) ?? normalizeFolderHeight(style.height);
+}
 function bannerMode(value) {
   return value === "none" || value === "upload" || value === "first" || value === "character" ? value : undefined;
 }
@@ -244,16 +252,18 @@ function setStyle(styles, path, style) {
   const mode = bannerMode(style.bannerMode);
   const hasBanner = Boolean(image || mode === "first" || mode === "character");
   const iconImage = dataImage(style.iconImage);
+  const height = normalizeFolderHeight(style.height);
   const rawOpacity = Number(style.opacity);
   const opacity = Number.isFinite(rawOpacity) ? Math.min(FACE_OPACITY_MAX, Math.max(FACE_OPACITY_MIN, rawOpacity)) : DEFAULT_FACE_OPACITY;
   const focusX = fraction(style.focusX, 0.5);
   const focusY = fraction(style.focusY, 0.5);
   const rawZoom = Number(style.zoom);
   const zoom = Number.isFinite(rawZoom) ? Math.min(FACE_ZOOM_MAX, Math.max(FACE_ZOOM_MIN, rawZoom)) : FACE_ZOOM_MIN;
-  if (!icon && !color && !hasBanner && !iconImage)
+  if (!icon && !color && !hasBanner && !iconImage && height === undefined)
     delete next[key];
   else {
     next[key] = {
+      ...height !== undefined ? { height } : {},
       ...icon ? { icon } : {},
       ...color ? { color } : {},
       ...hasBanner ? {
@@ -322,12 +332,14 @@ function sanitizePanelSettings(raw) {
       const mode = bannerMode(record.bannerMode);
       const hasBanner = Boolean(image || mode === "first" || mode === "character");
       const iconImage = dataImage(record.iconImage);
+      const height = normalizeFolderHeight(record.height);
       const rawOpacity = Number(record.opacity);
       const opacity = Number.isFinite(rawOpacity) ? Math.min(FACE_OPACITY_MAX, Math.max(FACE_OPACITY_MIN, rawOpacity)) : DEFAULT_FACE_OPACITY;
       const rawZoom = Number(record.zoom);
       const zoom = Number.isFinite(rawZoom) ? Math.min(FACE_ZOOM_MAX, Math.max(FACE_ZOOM_MIN, rawZoom)) : FACE_ZOOM_MIN;
-      if (key && (icon || color || hasBanner || iconImage)) {
+      if (key && (icon || color || hasBanner || iconImage || height !== undefined)) {
         styles[key.toLowerCase()] = {
+          ...height !== undefined ? { height } : {},
           ...icon ? { icon } : {},
           ...color ? { color } : {},
           ...hasBanner ? {
@@ -365,6 +377,7 @@ function sanitizePanelSettings(raw) {
     emptyFolders: strings(src.emptyFolders).map(normalizePath).filter(Boolean),
     assignments: assignmentsOf(src.assignments),
     styles,
+    ...normalizeFolderHeight(src.syncedFolderHeight) !== undefined ? { syncedFolderHeight: normalizeFolderHeight(src.syncedFolderHeight) } : {},
     collapsed: strings(src.collapsed).map((v) => v.toLowerCase()),
     includeSubfolderCards: [...new Set(strings(src.includeSubfolderCards).map(pathKey).filter(Boolean))],
     current: typeof src.current === "string" ? normalizePath(src.current) : "",
@@ -1305,13 +1318,30 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       }
     }
   }
+  function applyFolderHeight(node, height) {
+    for (const property of ["height", "min-height", "max-height"]) {
+      if (height !== undefined)
+        node.style.setProperty(property, `${height}px`, "important");
+      else
+        node.style.removeProperty(property);
+    }
+    if (height !== undefined) {
+      node.style.setProperty("box-sizing", "border-box", "important");
+      node.style.setProperty("overflow", "hidden", "important");
+    } else {
+      node.style.removeProperty("box-sizing");
+      node.style.removeProperty("overflow");
+    }
+  }
   function folderRow(node, bannerCharacters) {
     const style = styleOf(state.settings.styles, node.path);
     const row = el("div", "icm-frow");
+    row.dataset.icmFolderPath = node.path;
     row.style.setProperty("--icm-icon-size", `${folderIconSize(style.iconSize, state.prefs.folderScale)}px`);
     row.style.paddingLeft = `${Math.max(0, node.depth - 1) * 10}px`;
     const scale = clampScale(state.prefs.folderScale);
     row.style.setProperty("--icm-fs", String(scale));
+    applyFolderHeight(row, effectiveFolderHeight(style, state.settings.syncedFolderHeight));
     const open = button("", "icm-fopen");
     if (style.iconImage) {
       const mark = el("img", "icm-ficon");
@@ -2165,7 +2195,10 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
     if (!pick)
       return;
     state.settings.styles = setStyle(state.settings.styles, path, pick);
-    saveSettings({ styles: state.settings.styles });
+    if (pick.syncAllFolderHeights !== undefined) {
+      state.settings.syncedFolderHeight = pick.syncAllFolderHeights ? pick.sharedFolderHeight : undefined;
+    }
+    saveSettings({ styles: state.settings.styles, syncedFolderHeight: state.settings.syncedFolderHeight });
     paintKeepingScroll();
   }
   function imageFace(style) {
@@ -2191,6 +2224,11 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       const box = el("div", "icm-modal");
       box.appendChild(el("div", "icm-mtitle", `Folder look · ${leaf}`));
       let chosenIcon = current.icon ?? "";
+      const defaultHeight = Math.round(34 * clampScale(state.prefs.folderScale));
+      let personalHeight = current.height;
+      let syncAllHeights = state.settings.syncedFolderHeight !== undefined;
+      const existingRow = [...root.querySelectorAll(".icm-frow")].find((row) => row.dataset.icmFolderPath === path);
+      let sharedHeight = state.settings.syncedFolderHeight ?? personalHeight ?? existingRow?.offsetHeight ?? defaultHeight;
       let chosenColour = current.color ?? "";
       let chosenImage = current.image ?? "";
       let chosenMode = current.bannerMode ?? (chosenImage ? "upload" : "none");
@@ -2226,6 +2264,59 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       inner.append(iconMark, glyph, el("span", "icm-fpreviewname", leaf), el("span", "icm-count", "12"));
       preview.append(face, inner);
       box.appendChild(preview);
+      box.append(el("div", "icm-mlabel", "Folder height"));
+      const heightRow = el("div", "icm-logorow");
+      const heightInput = el("input", "icm-search");
+      heightInput.type = "number";
+      heightInput.min = String(FOLDER_HEIGHT_MIN);
+      heightInput.max = String(FOLDER_HEIGHT_MAX);
+      heightInput.step = "1";
+      heightInput.placeholder = "Default";
+      heightInput.setAttribute("aria-label", "Folder height in pixels");
+      heightInput.style.width = "100px";
+      heightInput.style.flex = "0 1 100px";
+      const resetHeight = button("Reset height", "icm-btn");
+      heightRow.append(heightInput, el("span", "icm-hint", "px"), resetHeight);
+      const syncLabel = el("label", "icm-hint");
+      syncLabel.style.cssText = "display:flex;align-items:center;gap:6px;";
+      const syncHeight = el("input");
+      syncHeight.type = "checkbox";
+      syncHeight.checked = syncAllHeights;
+      syncHeight.setAttribute("aria-label", "Sync all folder heights");
+      syncLabel.append(syncHeight, document.createTextNode("Sync all folder heights"));
+      box.append(heightRow, syncLabel, el("div", "icm-hint", "Reset uses the normal panel size. Sync applies one height to all folders, including nested and new folders. Turning sync off restores individual heights."));
+      const syncHeightInput = () => {
+        heightInput.value = syncAllHeights ? String(sharedHeight) : personalHeight === undefined ? "" : String(personalHeight);
+      };
+      syncHeightInput();
+      heightInput.addEventListener("input", () => {
+        if (!heightInput.value.trim())
+          return;
+        const height = normalizeFolderHeight(Number(heightInput.value));
+        if (height === undefined)
+          return;
+        if (syncAllHeights)
+          sharedHeight = height;
+        else
+          personalHeight = height;
+        paintPreview();
+      });
+      heightInput.addEventListener("change", syncHeightInput);
+      resetHeight.addEventListener("click", () => {
+        if (syncAllHeights)
+          sharedHeight = defaultHeight;
+        else
+          personalHeight = undefined;
+        syncHeightInput();
+        paintPreview();
+      });
+      syncHeight.addEventListener("change", () => {
+        if (syncHeight.checked && !syncAllHeights)
+          sharedHeight = personalHeight ?? sharedHeight;
+        syncAllHeights = syncHeight.checked;
+        syncHeightInput();
+        paintPreview();
+      });
       const paintCrop = () => {
         const source = activeImage();
         const has = Boolean(source);
@@ -2245,6 +2336,10 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       const paintPreview = () => {
         preview.style.setProperty("--icm-icon-size", `${chosenIconSize}px`);
         preview.style.minHeight = `${34 * state.prefs.folderScale}px`;
+        const previewHeight = effectiveFolderHeight({ height: personalHeight }, syncAllHeights ? sharedHeight : undefined);
+        applyFolderHeight(preview, previewHeight);
+        if (previewHeight === undefined)
+          preview.style.minHeight = `${34 * state.prefs.folderScale}px`;
         if (activeImage()) {
           faceImg.src = activeImage();
           face.style.display = "";
@@ -2368,6 +2463,14 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       });
       const strengthRow = el("div", "icm-sliderrow");
       strengthRow.append(strengthLabel);
+      const resetStrength = button("Reset logo strength", "icm-btn");
+      resetStrength.addEventListener("click", () => {
+        chosenOpacity = DEFAULT_FACE_OPACITY;
+        strength.value = String(Math.round(chosenOpacity * 100));
+        strengthLabel.textContent = `Logo strength · ${strength.value}%`;
+        face.style.opacity = String(chosenOpacity);
+      });
+      strengthRow.append(resetStrength);
       box.appendChild(strengthRow);
       box.appendChild(strength);
       const zoomLabel = el("span", "icm-hint", `Zoom · ${zoom.toFixed(1)}×`);
@@ -2442,6 +2545,7 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
         characterSelect.disabled = !members.length;
         logoRow.style.display = chosenMode === "upload" ? "" : "none";
         strength.disabled = zoomInput.disabled = !has;
+        resetStrength.disabled = !has;
         resetPosition.disabled = !has;
         positionInputs.forEach((input) => {
           input.disabled = !has;
@@ -2558,6 +2662,9 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
         resolve({
           icon: chosenIcon,
           color: chosenColour,
+          ...personalHeight !== undefined ? { height: personalHeight } : {},
+          syncAllFolderHeights: syncAllHeights,
+          sharedFolderHeight: sharedHeight,
           bannerMode: chosenMode,
           ...chosenMode === "character" ? { bannerCharacterId: chosenCharacter } : {},
           ...chosenImage ? { image: chosenImage } : {},

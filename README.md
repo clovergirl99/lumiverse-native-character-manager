@@ -1,5 +1,13 @@
 # Native Character Manager
 
+## v1.5.0 — per-folder height, height sync and strength reset
+
+Each folder's **Icon and colour** menu now includes a numeric **Folder height** control (pixels) and **Reset height**. Reset removes the individual override and restores normal panel/theme sizing. Height changes keep name/count text and icon sizing independent.
+
+Enable **Sync all folder heights** to use one height across every folder, including nested and newly created folders. The shared height and sync choice persist. Disable sync to restore individual folder heights; their values are kept while sync is enabled. Changes apply when you save the menu.
+
+**Reset logo strength** restores the default 35% opacity in the preview and saved banner.
+
 ## v1.4.1 — visible position reset and complete folder colours
 
 **Reset position** is directly beneath the horizontal and vertical banner sliders. The colour palette now has actual **White** and **Black** choices; **No colour** is marked with × instead of looking like a white swatch. A chosen colour applies to the folder name, built-in default folder icon, and count in both the preview and the saved row, including themes that set their own text/icon colours. Custom emoji and uploaded icon images are not recoloured.

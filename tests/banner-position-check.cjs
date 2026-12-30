@@ -27,9 +27,7 @@ try{for(const width of[390,1100]){
   const crop=page.locator('.icm-crop'),image=page.locator('.icm-cropimg');await crop.scrollIntoViewIfNeeded();
   await page.waitForFunction(()=>document.querySelector('.icm-cropimg')?.naturalWidth>0);
   const before=await crop.screenshot(),beforeTransform=await image.evaluate(e=>e.style.transform),box=await crop.boundingBox();
-  const x=box.x+box.width/2,y=box.y+box.height/2,dx=name==='Square'?35:0,dy=name==='Wide'?24:0;
-  if(width===390){const cdp=await page.context().newCDPSession(page);await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+dx,y:y+dy}]});await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await cdp.detach()}
-  else{await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x+dx,y+dy,{steps:5});await page.mouse.up()}
+  await page.getByRole('slider',{name:name==='Square'?'Horizontal banner position':'Vertical banner position',exact:true}).evaluate(input=>{input.value='20';input.dispatchEvent(new Event('input',{bubbles:true}))});
   const moved=await image.evaluate(e=>e.style.transform);assert.notEqual(moved,beforeTransform,name+' moves at 1x on its fitted axis');
   assert.notDeepEqual(await crop.screenshot(),before,name+' artwork visibly changes, not just a stored focus value');
   assert.equal(await page.locator('.icm-fpreview .icm-fface img').evaluate(e=>e.style.transform),moved,'live row preview uses the same movement');
@@ -45,5 +43,6 @@ try{for(const width of[390,1100]){
   assert.equal(await page.locator('.icm-cropimg').evaluate(e=>e.style.transform),'scale(1)');
   await page.locator('.icm-mfoot button',{hasText:/^Cancel$/}).click();
  }
- assert.deepEqual(errors,[]);await page.evaluate(()=>window.destroy());await page.close();console.log(JSON.stringify({width,dragAtOneX:true,bothAxes:true,actualImageMoved:true,livePreview:true,persisted:true,reset:true,scaledDesktop:width===1100}));
+ assert.deepEqual(errors,[]);await page.evaluate(()=>window.destroy());await page.close();console.log(JSON.stringify({width,slidersAtOneX:true,bothAxes:true,actualImageMoved:true,livePreview:true,persisted:true,reset:true,scaledDesktop:width===1100}));
 }}finally{await browser.close();server.close()}})().catch(e=>{console.error(e);process.exitCode=1;server.close()});
+

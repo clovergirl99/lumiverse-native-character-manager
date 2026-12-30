@@ -167,7 +167,7 @@ export const PANEL_CSS = `
 /* The reframe box: the banner at a readable size, with a crosshair for the
    focus point. Drag to move it, the zoom slider to tighten the crop. */
 .icm-crop { position: relative; flex: 0 0 132px; min-height: 132px; height: 132px; border: 1px solid var(--lumiverse-border); border-radius: var(--lumiverse-radius); overflow: hidden; cursor: grab; touch-action: none; background: var(--lumiverse-fill); }
-.icm-crop.icm-cropdrag { cursor: grabbing; }
+.icm-crop { cursor: default; touch-action: auto; }
 .icm-cropimg { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; user-select: none; pointer-events: none; }
 .icm-cropline { position: absolute; pointer-events: none; background: var(--lumiverse-primary); opacity: .85; box-shadow: 0 0 0 1px rgba(0,0,0,.5); }
 .icm-cropline-x { left: 0; right: 0; height: 1px; }
@@ -205,5 +205,6 @@ export const PANEL_CSS = `
 .icm.icm-freezing .icm-grid { contain: strict; }
 .icm.icm-freezing .icm-card { content-visibility: hidden; }
 `
+
 
 

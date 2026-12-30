@@ -9,6 +9,8 @@ import {
   buildTree,
   bannerPan,
   bannerTransform,
+  folderBannerCharacters,
+  folderBannerImage,
   depthOf,
   findNode,
   flatten,
@@ -35,6 +37,20 @@ function check(name: string, ok: boolean): void { test(name, () => { expect(ok).
 function eq(name: string, got: unknown, want: unknown): void { test(name, () => { expect(got).toEqual(want) }) }
 
 eq('custom icon sizes are independent of folder height', folderIconSize(48, 3), 48)
+const bannerMembers = [
+  {id:'nested',name:'Same',folder:'Parent/Child/Deep',avatar:'/nested.png'},
+  {id:'direct',name:'Same',folder:'Parent',avatar:'/direct.png'},
+  {id:'outside',name:'Same',folder:'Parentish',avatar:'/outside.png'},
+]
+eq('banner character list includes every nested level only', folderBannerCharacters('Parent',bannerMembers).map(c=>c.id), ['nested','direct'])
+eq('legacy folders do not gain automatic banners', folderBannerImage({},'Parent',bannerMembers),'')
+eq('first banner follows provided card order including nested cards', folderBannerImage({bannerMode:'first'},'Parent',bannerMembers),'/nested.png')
+eq('specific banner uses stable ID despite duplicate names', folderBannerImage({bannerMode:'character',bannerCharacterId:'direct'},'Parent',bannerMembers),'/direct.png')
+eq('specific banner excludes a character moved outside the folder', folderBannerImage({bannerMode:'character',bannerCharacterId:'outside'},'Parent',bannerMembers),'')
+eq('none hides a retained uploaded banner', folderBannerImage({bannerMode:'none',image:'data:image/png;base64,AA'},'Parent',bannerMembers),'')
+const characterBannerStyle = setStyle({},'Parent',{bannerMode:'character',bannerCharacterId:'nested',focusX:0.2,panY:0.1})
+eq('character banner choice and position persist without an uploaded image', sanitizePanelSettings({styles:characterBannerStyle}).styles.parent,characterBannerStyle.parent)
+eq('empty folder can retain an opt-in first-character banner for later', sanitizePanelSettings({styles:setStyle({},'Empty',{bannerMode:'first'})}).styles.empty.bannerMode,'first')
 eq('banner movement is finite and bounded', [bannerPan(undefined), bannerPan(NaN), bannerPan(5), bannerPan(-5)], [0,0,0.5,-0.5])
 eq('legacy banners retain their existing zoom transform', bannerTransform({zoom:1.4}), 'scale(1.4)')
 eq('direct banner movement does not get multiplied by zoom', bannerTransform({panX:0.1,panY:-0.2,zoom:2}), 'translate(10%, -20%) scale(2)')

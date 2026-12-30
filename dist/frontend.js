@@ -85,6 +85,20 @@ function bindMobileCard(node, activate, notes) {
 
 // src/folders.ts
 var ICON_SIZE_MIN = 12;
+function bannerMode(value) {
+  return value === "none" || value === "upload" || value === "first" || value === "character" ? value : undefined;
+}
+function folderBannerCharacters(path, characters) {
+  return characters.filter((character) => pathKey(homeFolder(character.folder)) === pathKey(path) || isInside(homeFolder(character.folder), path));
+}
+function folderBannerImage(style, path, characters) {
+  if (style.bannerMode === "none")
+    return "";
+  if (style.bannerMode !== "first" && style.bannerMode !== "character")
+    return style.image || "";
+  const members = folderBannerCharacters(path, characters);
+  return (style.bannerMode === "first" ? members.find((character) => character.avatar) : members.find((character) => character.id === style.bannerCharacterId))?.avatar || "";
+}
 function bannerPan(value) {
   const number = Number(value);
   return Number.isFinite(number) ? Math.min(0.5, Math.max(-0.5, number)) : 0;
@@ -227,6 +241,8 @@ function setStyle(styles, path, style) {
   const icon = String(style.icon ?? "").trim().slice(0, 8);
   const color = String(style.color ?? "").trim().slice(0, 32);
   const image = dataImage(style.image);
+  const mode = bannerMode(style.bannerMode);
+  const hasBanner = Boolean(image || mode === "first" || mode === "character");
   const iconImage = dataImage(style.iconImage);
   const rawOpacity = Number(style.opacity);
   const opacity = Number.isFinite(rawOpacity) ? Math.min(FACE_OPACITY_MAX, Math.max(FACE_OPACITY_MIN, rawOpacity)) : DEFAULT_FACE_OPACITY;
@@ -234,14 +250,14 @@ function setStyle(styles, path, style) {
   const focusY = fraction(style.focusY, 0.5);
   const rawZoom = Number(style.zoom);
   const zoom = Number.isFinite(rawZoom) ? Math.min(FACE_ZOOM_MAX, Math.max(FACE_ZOOM_MIN, rawZoom)) : FACE_ZOOM_MIN;
-  if (!icon && !color && !image && !iconImage)
+  if (!icon && !color && !hasBanner && !iconImage)
     delete next[key];
   else {
     next[key] = {
       ...icon ? { icon } : {},
       ...color ? { color } : {},
-      ...image ? {
-        image,
+      ...hasBanner ? {
+        ...image ? { image } : {},
         opacity,
         focusX,
         focusY,
@@ -249,6 +265,8 @@ function setStyle(styles, path, style) {
         ...bannerPan(style.panX) ? { panX: bannerPan(style.panX) } : {},
         ...bannerPan(style.panY) ? { panY: bannerPan(style.panY) } : {}
       } : {},
+      ...mode ? { bannerMode: mode } : {},
+      ...mode === "character" && typeof style.bannerCharacterId === "string" ? { bannerCharacterId: style.bannerCharacterId } : {},
       ...iconImage ? { iconImage } : {},
       ...(icon || iconImage) && typeof style.iconSize === "number" && Number.isFinite(style.iconSize) ? { iconSize: folderIconSize(style.iconSize) } : {}
     };
@@ -301,17 +319,19 @@ function sanitizePanelSettings(raw) {
       const icon = typeof record.icon === "string" ? record.icon.trim().slice(0, 8) : "";
       const color = typeof record.color === "string" ? record.color.trim().slice(0, 32) : "";
       const image = dataImage(record.image);
+      const mode = bannerMode(record.bannerMode);
+      const hasBanner = Boolean(image || mode === "first" || mode === "character");
       const iconImage = dataImage(record.iconImage);
       const rawOpacity = Number(record.opacity);
       const opacity = Number.isFinite(rawOpacity) ? Math.min(FACE_OPACITY_MAX, Math.max(FACE_OPACITY_MIN, rawOpacity)) : DEFAULT_FACE_OPACITY;
       const rawZoom = Number(record.zoom);
       const zoom = Number.isFinite(rawZoom) ? Math.min(FACE_ZOOM_MAX, Math.max(FACE_ZOOM_MIN, rawZoom)) : FACE_ZOOM_MIN;
-      if (key && (icon || color || image || iconImage)) {
+      if (key && (icon || color || hasBanner || iconImage)) {
         styles[key.toLowerCase()] = {
           ...icon ? { icon } : {},
           ...color ? { color } : {},
-          ...image ? {
-            image,
+          ...hasBanner ? {
+            ...image ? { image } : {},
             opacity,
             focusX: fraction(record.focusX, 0.5),
             focusY: fraction(record.focusY, 0.5),
@@ -319,6 +339,8 @@ function sanitizePanelSettings(raw) {
             ...bannerPan(record.panX) ? { panX: bannerPan(record.panX) } : {},
             ...bannerPan(record.panY) ? { panY: bannerPan(record.panY) } : {}
           } : {},
+          ...mode ? { bannerMode: mode } : {},
+          ...mode === "character" && typeof record.bannerCharacterId === "string" ? { bannerCharacterId: record.bannerCharacterId } : {},
           ...iconImage ? { iconImage } : {},
           ...(icon || iconImage) && typeof record.iconSize === "number" && Number.isFinite(record.iconSize) ? { iconSize: folderIconSize(record.iconSize) } : {}
         };
@@ -1239,8 +1261,9 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
     const children = here === null ? [] : trail.length ? trail[trail.length - 1].children : nodes;
     if (!state.query) {
       const list = el("div", "icm-folderlist icm-pad");
+      const bannerCharacters = children.length ? orderCharacters(state.cards) : [];
       for (const node of children)
-        list.appendChild(folderRow(node));
+        list.appendChild(folderRow(node, bannerCharacters));
       root.appendChild(list);
     }
     const browsingRoot = !state.query && !here && children.length > 0;
@@ -1261,7 +1284,7 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
     if (windowed)
       root.appendChild(pager(list.length, pageSize));
   }
-  function folderRow(node) {
+  function folderRow(node, bannerCharacters) {
     const style = styleOf(state.settings.styles, node.path);
     const row = el("div", "icm-frow");
     row.style.setProperty("--icm-icon-size", `${folderIconSize(style.iconSize, state.prefs.folderScale)}px`);
@@ -1284,7 +1307,8 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
     const name = el("span", "icm-fname", node.name);
     if (style.color)
       name.style.color = style.color;
-    const face = style.image ? imageFace(style) : null;
+    const bannerImage = folderBannerImage(style, node.path, bannerCharacters);
+    const face = bannerImage ? imageFace({ ...style, image: bannerImage }) : null;
     if (face)
       row.appendChild(face);
     open.append(name, el("span", "icm-count", String(node.total)));
@@ -2146,6 +2170,10 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       let chosenIcon = current.icon ?? "";
       let chosenColour = current.color ?? "";
       let chosenImage = current.image ?? "";
+      let chosenMode = current.bannerMode ?? (chosenImage ? "upload" : "none");
+      let chosenCharacter = current.bannerCharacterId ?? "";
+      const members = folderBannerCharacters(path, orderCharacters(state.cards));
+      const activeImage = () => folderBannerImage({ image: chosenImage, bannerMode: chosenMode, bannerCharacterId: chosenCharacter }, path, members);
       let chosenOpacity = current.opacity ?? DEFAULT_FACE_OPACITY;
       let chosenIconImage = current.iconImage ?? "";
       let chosenIconSize = folderIconSize(current.iconSize, state.prefs.folderScale);
@@ -2160,7 +2188,7 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       cropImg.draggable = false;
       const crossX = el("div", "icm-cropline icm-cropline-x");
       const crossY = el("div", "icm-cropline icm-cropline-y");
-      const hint = el("div", "icm-crophint", "Drag image to reposition");
+      const hint = el("div", "icm-crophint", "Use the position sliders below");
       frame.append(cropImg, crossX, crossY, hint);
       box.appendChild(frame);
       const preview = el("div", "icm-fpreview");
@@ -2176,14 +2204,15 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       preview.append(face, inner);
       box.appendChild(preview);
       const paintCrop = () => {
-        const has = Boolean(chosenImage);
+        const source = activeImage();
+        const has = Boolean(source);
         frame.style.display = has ? "" : "none";
         if (!has)
           return;
         const x = Math.round(focusX * 100);
         const y = Math.round(focusY * 100);
-        if (cropImg.getAttribute("src") !== chosenImage)
-          cropImg.src = chosenImage;
+        if (cropImg.getAttribute("src") !== source)
+          cropImg.src = source;
         cropImg.style.setProperty("object-position", `${x}% ${y}%`, "important");
         cropImg.style.setProperty("transform-origin", `${x}% ${y}%`, "important");
         cropImg.style.setProperty("transform", bannerTransform({ panX, panY, zoom }), "important");
@@ -2193,8 +2222,8 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       const paintPreview = () => {
         preview.style.setProperty("--icm-icon-size", `${chosenIconSize}px`);
         preview.style.minHeight = `${34 * state.prefs.folderScale}px`;
-        if (chosenImage) {
-          faceImg.src = chosenImage;
+        if (activeImage()) {
+          faceImg.src = activeImage();
           face.style.display = "";
           face.style.opacity = String(chosenOpacity);
           const x = Math.round(focusX * 100);
@@ -2219,56 +2248,47 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       paintCrop();
       paintPreview();
       preview.style.color = chosenColour;
-      let drag = null;
-      frame.addEventListener("pointerdown", (event) => {
-        if (!chosenImage || !cropImg.naturalWidth || !event.isPrimary || event.button !== 0)
-          return;
-        const cover = Math.max(frame.clientWidth / cropImg.naturalWidth, frame.clientHeight / cropImg.naturalHeight);
-        const bounds = frame.getBoundingClientRect();
-        drag = {
-          id: event.pointerId,
-          x: event.clientX,
-          y: event.clientY,
-          focusX,
-          focusY,
-          panX,
-          panY,
-          width: bounds.width,
-          height: bounds.height,
-          overflowX: (cropImg.naturalWidth * cover * zoom - frame.clientWidth) * bounds.width / frame.offsetWidth,
-          overflowY: (cropImg.naturalHeight * cover * zoom - frame.clientHeight) * bounds.height / frame.offsetHeight
-        };
-        event.preventDefault();
-        frame.setPointerCapture(event.pointerId);
-        frame.classList.add("icm-cropdrag");
-      });
-      frame.addEventListener("pointermove", (event) => {
-        if (!drag || event.pointerId !== drag.id)
-          return;
-        event.preventDefault();
-        if (drag.overflowX > 0.5)
-          focusX = Math.min(1, Math.max(0, drag.focusX - (event.clientX - drag.x) / drag.overflowX));
-        else
-          panX = bannerPan(drag.panX + (event.clientX - drag.x) / Math.max(1, drag.width));
-        if (drag.overflowY > 0.5)
-          focusY = Math.min(1, Math.max(0, drag.focusY - (event.clientY - drag.y) / drag.overflowY));
-        else
-          panY = bannerPan(drag.panY + (event.clientY - drag.y) / Math.max(1, drag.height));
-        paintCrop();
-        paintPreview();
-      });
-      const stopDrag = (event) => {
-        if (event.pointerId !== drag?.id)
-          return;
-        drag = null;
-        frame.classList.remove("icm-cropdrag");
-        if (frame.hasPointerCapture(event.pointerId))
-          frame.releasePointerCapture(event.pointerId);
-      };
-      frame.addEventListener("pointerup", stopDrag);
-      frame.addEventListener("pointercancel", stopDrag);
-      frame.addEventListener("lostpointercapture", stopDrag);
       box.appendChild(el("div", "icm-mlabel", "Folder banner"));
+      const sourceMode = el("select", "icm-select");
+      sourceMode.setAttribute("aria-label", "Banner image source");
+      sourceMode.style.width = "100%";
+      for (const [value, label] of [["none", "No banner"], ["upload", "Uploaded image"], ["first", "First character in the list"], ["character", "Choose a character"]]) {
+        const option = el("option", undefined, label);
+        option.value = value;
+        sourceMode.append(option);
+      }
+      sourceMode.value = chosenMode;
+      const characterSelect = el("select", "icm-select");
+      characterSelect.setAttribute("aria-label", "Banner character");
+      characterSelect.style.width = "100%";
+      const placeholder = el("option", undefined, members.length ? "Choose a character…" : "No characters in this folder or its subfolders");
+      placeholder.value = "";
+      characterSelect.append(placeholder);
+      const nameCounts = new Map;
+      for (const character of members)
+        nameCounts.set(character.name, (nameCounts.get(character.name) || 0) + 1);
+      for (const character of members) {
+        const duplicate = (nameCounts.get(character.name) || 0) > 1;
+        const option = el("option", undefined, `${character.name} · ${homeFolder(character.folder)}${duplicate ? " · " + character.id : ""}`);
+        option.value = character.id;
+        characterSelect.append(option);
+      }
+      if (chosenCharacter && !members.some((character) => character.id === chosenCharacter)) {
+        const missing = el("option", undefined, "Previously selected character is no longer in this folder");
+        missing.value = chosenCharacter;
+        characterSelect.append(missing);
+      }
+      characterSelect.value = chosenCharacter;
+      const sourceHint = el("div", "icm-hint", "Character choices include all nested folders. First character follows the current list sorting.");
+      box.append(sourceMode, characterSelect, sourceHint);
+      sourceMode.addEventListener("change", () => {
+        chosenMode = sourceMode.value;
+        paintBanner();
+      });
+      characterSelect.addEventListener("change", () => {
+        chosenCharacter = characterSelect.value;
+        paintBanner();
+      });
       const logoRow = el("div", "icm-logorow");
       const pick = button("Upload an image", "icm-btn");
       const file = el("input");
@@ -2283,12 +2303,13 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
         pick.textContent = "Reading…";
         shrinkImage(chosen, 900).then((dataUrl) => {
           chosenImage = dataUrl;
+          chosenMode = "upload";
+          sourceMode.value = chosenMode;
           panX = panY = 0;
           drop.disabled = false;
           strength.disabled = false;
           zoomInput.disabled = false;
-          paintCrop();
-          paintPreview();
+          paintBanner();
           pick.textContent = "Change image";
         }).catch(() => {
           pick.textContent = "Upload an image";
@@ -2298,13 +2319,14 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       drop.disabled = !chosenImage;
       drop.addEventListener("click", () => {
         chosenImage = "";
+        chosenMode = "none";
+        sourceMode.value = chosenMode;
         file.value = "";
         drop.disabled = true;
         strength.disabled = true;
         zoomInput.disabled = true;
         pick.textContent = "Upload an image";
-        paintCrop();
-        paintPreview();
+        paintBanner();
       });
       logoRow.append(pick, drop, file);
       box.appendChild(logoRow);
@@ -2351,6 +2373,55 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       zoomRow.append(resetPosition);
       box.appendChild(zoomRow);
       box.appendChild(zoomInput);
+      const positionInputs = [];
+      const positionLabels = [];
+      for (const axis of ["Horizontal", "Vertical"]) {
+        const label = el("span", "icm-hint", `${axis} position`);
+        const input = el("input");
+        input.type = "range";
+        input.min = "0";
+        input.max = "100";
+        input.step = "1";
+        input.setAttribute("aria-label", `${axis} banner position`);
+        input.value = String(Math.round(Math.min(1, Math.max(0, axis === "Horizontal" ? focusX - panX : focusY - panY)) * 100));
+        input.addEventListener("input", () => {
+          const value = Number(input.value) / 100;
+          const cover = cropImg.naturalWidth ? Math.max(frame.clientWidth / cropImg.naturalWidth, frame.clientHeight / cropImg.naturalHeight) : 0;
+          const overflow = axis === "Horizontal" ? cropImg.naturalWidth * cover * zoom - frame.clientWidth : cropImg.naturalHeight * cover * zoom - frame.clientHeight;
+          if (axis === "Horizontal") {
+            focusX = overflow > 0.5 ? value : 0.5;
+            panX = overflow > 0.5 ? 0 : 0.5 - value;
+          } else {
+            focusY = overflow > 0.5 ? value : 0.5;
+            panY = overflow > 0.5 ? 0 : 0.5 - value;
+          }
+          label.textContent = `${axis} position · ${input.value}%`;
+          paintCrop();
+          paintPreview();
+        });
+        label.textContent = `${axis} position · ${input.value}%`;
+        positionInputs.push(input);
+        positionLabels.push(label);
+        box.append(label, input);
+      }
+      resetPosition.addEventListener("click", () => {
+        positionInputs.forEach((input, index) => {
+          input.value = "50";
+          positionLabels[index].textContent = `${index ? "Vertical" : "Horizontal"} position · 50%`;
+        });
+      });
+      const paintBanner = () => {
+        const has = Boolean(activeImage());
+        characterSelect.hidden = chosenMode !== "character";
+        characterSelect.disabled = !members.length;
+        logoRow.style.display = chosenMode === "upload" ? "" : "none";
+        strength.disabled = zoomInput.disabled = !has;
+        positionInputs.forEach((input) => {
+          input.disabled = !has;
+        });
+        paintCrop();
+        paintPreview();
+      };
       box.appendChild(el("div", "icm-mlabel", "Icon image"));
       const iconRow = el("div", "icm-logorow");
       const pickIcon = button("Upload an icon", "icm-btn");
@@ -2457,7 +2528,15 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
         resolve({
           icon: chosenIcon,
           color: chosenColour,
-          ...chosenImage ? { image: chosenImage, opacity: chosenOpacity, focusX, focusY, zoom, panX, panY } : {},
+          bannerMode: chosenMode,
+          ...chosenMode === "character" ? { bannerCharacterId: chosenCharacter } : {},
+          ...chosenImage ? { image: chosenImage } : {},
+          opacity: chosenOpacity,
+          focusX,
+          focusY,
+          zoom,
+          panX,
+          panY,
           ...chosenIconImage ? { iconImage: chosenIconImage } : {},
           ...chosenIcon || chosenIconImage ? { iconSize: chosenIconSize } : {}
         });
@@ -2484,7 +2563,8 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
         }
       });
       document.body.appendChild(back);
-      manual.focus();
+      paintBanner();
+      sourceMode.focus({ preventScroll: true });
     });
   }
   function shrinkImage(file, max = 900) {
@@ -2995,7 +3075,7 @@ var PANEL_CSS = `
 /* The reframe box: the banner at a readable size, with a crosshair for the
    focus point. Drag to move it, the zoom slider to tighten the crop. */
 .icm-crop { position: relative; flex: 0 0 132px; min-height: 132px; height: 132px; border: 1px solid var(--lumiverse-border); border-radius: var(--lumiverse-radius); overflow: hidden; cursor: grab; touch-action: none; background: var(--lumiverse-fill); }
-.icm-crop.icm-cropdrag { cursor: grabbing; }
+.icm-crop { cursor: default; touch-action: auto; }
 .icm-cropimg { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; user-select: none; pointer-events: none; }
 .icm-cropline { position: absolute; pointer-events: none; background: var(--lumiverse-primary); opacity: .85; box-shadow: 0 0 0 1px rgba(0,0,0,.5); }
 .icm-cropline-x { left: 0; right: 0; height: 1px; }

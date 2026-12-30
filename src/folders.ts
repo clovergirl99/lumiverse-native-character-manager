@@ -29,6 +29,8 @@ export interface FolderStyle {
   color?: string
   /** A data URL for the folder's own banner, drawn behind its row. */
   image?: string
+  bannerMode?: 'none' | 'upload' | 'first' | 'character'
+  bannerCharacterId?: string
   /** How strongly that banner shows, 0.05–1. Defaults to `DEFAULT_FACE_OPACITY`. */
   opacity?: number
   /**
@@ -50,6 +52,18 @@ export interface FolderStyle {
 }
 
 export const ICON_SIZE_MIN = 12
+function bannerMode(value: unknown): FolderStyle['bannerMode'] {
+  return value === 'none' || value === 'upload' || value === 'first' || value === 'character' ? value : undefined
+}
+export function folderBannerCharacters<T extends { folder: string }>(path: string, characters: T[]): T[] {
+  return characters.filter(character => pathKey(homeFolder(character.folder)) === pathKey(path) || isInside(homeFolder(character.folder), path))
+}
+export function folderBannerImage(style: FolderStyle, path: string, characters: Array<{id: string; folder: string; avatar: string | null}>): string {
+  if (style.bannerMode === 'none') return ''
+  if (style.bannerMode !== 'first' && style.bannerMode !== 'character') return style.image || ''
+  const members = folderBannerCharacters(path, characters)
+  return (style.bannerMode === 'first' ? members.find(character => character.avatar) : members.find(character => character.id === style.bannerCharacterId))?.avatar || ''
+}
 export function bannerPan(value: unknown): number {
   const number = Number(value)
   return Number.isFinite(number) ? Math.min(0.5, Math.max(-0.5, number)) : 0
@@ -281,6 +295,8 @@ export function setStyle(
   const icon = String(style.icon ?? '').trim().slice(0, 8)
   const color = String(style.color ?? '').trim().slice(0, 32)
   const image = dataImage(style.image)
+  const mode = bannerMode(style.bannerMode)
+  const hasBanner = Boolean(image || mode === 'first' || mode === 'character')
   const iconImage = dataImage(style.iconImage)
   const rawOpacity = Number(style.opacity)
   const opacity = Number.isFinite(rawOpacity)
@@ -290,15 +306,17 @@ export function setStyle(
   const focusY = fraction(style.focusY, 0.5)
   const rawZoom = Number(style.zoom)
   const zoom = Number.isFinite(rawZoom) ? Math.min(FACE_ZOOM_MAX, Math.max(FACE_ZOOM_MIN, rawZoom)) : FACE_ZOOM_MIN
-  if (!icon && !color && !image && !iconImage) delete next[key]
+  if (!icon && !color && !hasBanner && !iconImage) delete next[key]
   else {
     next[key] = {
       ...(icon ? { icon } : {}),
       ...(color ? { color } : {}),
-      ...(image ? { image, opacity, focusX, focusY, zoom,
+      ...(hasBanner ? { ...(image ? {image} : {}), opacity, focusX, focusY, zoom,
         ...(bannerPan(style.panX) ? { panX: bannerPan(style.panX) } : {}),
         ...(bannerPan(style.panY) ? { panY: bannerPan(style.panY) } : {}),
       } : {}),
+      ...(mode ? {bannerMode: mode} : {}),
+      ...(mode === 'character' && typeof style.bannerCharacterId === 'string' ? {bannerCharacterId: style.bannerCharacterId} : {}),
       ...(iconImage ? { iconImage } : {}),
       ...((icon || iconImage) && typeof style.iconSize === 'number' && Number.isFinite(style.iconSize) ? { iconSize: folderIconSize(style.iconSize) } : {}),
     }
@@ -382,6 +400,8 @@ export function sanitizePanelSettings(raw: unknown): PanelSettings {
       const icon = typeof record.icon === 'string' ? record.icon.trim().slice(0, 8) : ''
       const color = typeof record.color === 'string' ? record.color.trim().slice(0, 32) : ''
       const image = dataImage(record.image)
+      const mode = bannerMode(record.bannerMode)
+      const hasBanner = Boolean(image || mode === 'first' || mode === 'character')
       const iconImage = dataImage(record.iconImage)
       const rawOpacity = Number(record.opacity)
       const opacity = Number.isFinite(rawOpacity)
@@ -389,16 +409,18 @@ export function sanitizePanelSettings(raw: unknown): PanelSettings {
         : DEFAULT_FACE_OPACITY
       const rawZoom = Number(record.zoom)
       const zoom = Number.isFinite(rawZoom) ? Math.min(FACE_ZOOM_MAX, Math.max(FACE_ZOOM_MIN, rawZoom)) : FACE_ZOOM_MIN
-      if (key && (icon || color || image || iconImage)) {
+      if (key && (icon || color || hasBanner || iconImage)) {
         styles[key.toLowerCase()] = {
           ...(icon ? { icon } : {}),
           ...(color ? { color } : {}),
-          ...(image
-            ? { image, opacity, focusX: fraction(record.focusX, 0.5), focusY: fraction(record.focusY, 0.5), zoom,
+          ...(hasBanner
+            ? { ...(image ? {image} : {}), opacity, focusX: fraction(record.focusX, 0.5), focusY: fraction(record.focusY, 0.5), zoom,
                 ...(bannerPan(record.panX) ? { panX: bannerPan(record.panX) } : {}),
                 ...(bannerPan(record.panY) ? { panY: bannerPan(record.panY) } : {}),
               }
             : {}),
+          ...(mode ? {bannerMode: mode} : {}),
+          ...(mode === 'character' && typeof record.bannerCharacterId === 'string' ? {bannerCharacterId: record.bannerCharacterId} : {}),
           ...(iconImage ? { iconImage } : {}),
           ...((icon || iconImage) && typeof record.iconSize === 'number' && Number.isFinite(record.iconSize) ? { iconSize: folderIconSize(record.iconSize) } : {}),
         }

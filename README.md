@@ -1,5 +1,11 @@
 # Native Character Manager
 
+## v1.4.0 — banner sliders and optional character images
+
+Open a folder's **Icon and colour** menu to choose **No banner**, **Uploaded image**, **First character in the list**, or **Choose a character**. Both character choices include every nested folder. The first-character option follows current sorting; a specific character is saved by stable ID, with folder paths shown in the picker. Character banners are opt-in per folder.
+
+Use **Horizontal banner position** and **Vertical banner position** sliders instead of dragging, alongside the existing zoom, strength and Reset position controls. The preview updates live and positions save with each folder. Existing uploads, icons, colors and saved crop settings remain compatible.
+
 ## v1.3.14 — narrower toolbar dropdowns
 
 The search-scope dropdown is smaller and can shrink in a narrow drawer. The sort dropdown is compact too, leaving room for the view and action buttons without a horizontal scrollbar at normal phone and sidebar widths.

@@ -3,6 +3,8 @@ import {
   buildTree,
   bannerPan,
   bannerTransform,
+  folderBannerCharacters,
+  folderBannerImage,
   DEFAULT_PANEL_SETTINGS,
   DEFAULT_FACE_OPACITY,
   FACE_OPACITY_MIN,
@@ -714,7 +716,8 @@ export function mountPanel(
     // New folder lives in the breadcrumb so it does not take up a folder row.
     if (!state.query) {
       const list = el('div', 'icm-folderlist icm-pad')
-      for (const node of children) list.appendChild(folderRow(node))
+      const bannerCharacters = children.length ? orderCharacters(state.cards) : []
+      for (const node of children) list.appendChild(folderRow(node, bannerCharacters))
       root.appendChild(list)
     }
 
@@ -740,7 +743,7 @@ export function mountPanel(
     if (windowed) root.appendChild(pager(list.length, pageSize))
   }
 
-  function folderRow(node: FolderNode): HTMLElement {
+  function folderRow(node: FolderNode, bannerCharacters: CharacterRecord[]): HTMLElement {
     const style = styleOf(state.settings.styles, node.path)
     const row = el('div', 'icm-frow')
     row.style.setProperty('--icm-icon-size', `${folderIconSize(style.iconSize, state.prefs.folderScale)}px`)
@@ -767,8 +770,8 @@ export function mountPanel(
     const name = el('span', 'icm-fname', node.name)
     if (style.color) name.style.color = style.color
 
-    // Only explicitly assigned folder artwork is shown as a banner.
-    const face = style.image ? imageFace(style) : null
+    const bannerImage = folderBannerImage(style, node.path, bannerCharacters)
+    const face = bannerImage ? imageFace({ ...style, image: bannerImage }) : null
     if (face) row.appendChild(face)
 
     open.append(name, el('span', 'icm-count', String(node.total)))
@@ -1722,6 +1725,10 @@ export function mountPanel(
       let chosenIcon = current.icon ?? ''
       let chosenColour = current.color ?? ''
       let chosenImage = current.image ?? ''
+      let chosenMode = current.bannerMode ?? (chosenImage ? 'upload' : 'none')
+      let chosenCharacter = current.bannerCharacterId ?? ''
+      const members = folderBannerCharacters(path, orderCharacters(state.cards))
+      const activeImage = () => folderBannerImage({image: chosenImage, bannerMode: chosenMode, bannerCharacterId: chosenCharacter}, path, members)
       let chosenOpacity = current.opacity ?? DEFAULT_FACE_OPACITY
       let chosenIconImage = current.iconImage ?? ''
       let chosenIconSize = folderIconSize(current.iconSize, state.prefs.folderScale)
@@ -1735,9 +1742,8 @@ export function mountPanel(
        * The reframe area.
        *
        * A tall box showing the banner exactly as the row would show it, so the
-       * focus point and zoom can be judged on something big enough to see. Drag
-       * anywhere in it to move the focus, which is the whole point: pushing a
-       * character shot up until the face is in the row.
+       * focus point and zoom can be judged on something big enough to see.
+       * Horizontal and vertical sliders control the crop below.
        */
       const frame = el('div', 'icm-crop')
       const cropImg = el('img', 'icm-cropimg') as HTMLImageElement
@@ -1745,7 +1751,7 @@ export function mountPanel(
       cropImg.draggable = false
       const crossX = el('div', 'icm-cropline icm-cropline-x')
       const crossY = el('div', 'icm-cropline icm-cropline-y')
-      const hint = el('div', 'icm-crophint', 'Drag image to reposition')
+      const hint = el('div', 'icm-crophint', 'Use the position sliders below')
       frame.append(cropImg, crossX, crossY, hint)
       box.appendChild(frame)
 
@@ -1764,12 +1770,13 @@ export function mountPanel(
       box.appendChild(preview)
 
       const paintCrop = (): void => {
-        const has = Boolean(chosenImage)
+        const source = activeImage()
+        const has = Boolean(source)
         frame.style.display = has ? '' : 'none'
         if (!has) return
         const x = Math.round(focusX * 100)
         const y = Math.round(focusY * 100)
-        if (cropImg.getAttribute('src') !== chosenImage) cropImg.src = chosenImage
+        if (cropImg.getAttribute('src') !== source) cropImg.src = source
         cropImg.style.setProperty('object-position', `${x}% ${y}%`, 'important')
         cropImg.style.setProperty('transform-origin', `${x}% ${y}%`, 'important')
         cropImg.style.setProperty('transform', bannerTransform({ panX, panY, zoom }), 'important')
@@ -1780,8 +1787,8 @@ export function mountPanel(
       const paintPreview = (): void => {
         preview.style.setProperty('--icm-icon-size', `${chosenIconSize}px`)
         preview.style.minHeight = `${34 * state.prefs.folderScale}px`
-        if (chosenImage) {
-          faceImg.src = chosenImage
+        if (activeImage()) {
+          faceImg.src = activeImage()
           face.style.display = ''
           face.style.opacity = String(chosenOpacity)
           const x = Math.round(focusX * 100)
@@ -1807,43 +1814,39 @@ export function mountPanel(
       paintPreview()
       preview.style.color = chosenColour
 
-      // Pan from the initial crop without jumping to the pointer location.
-      // Convert pointer movement to the actual covered/zoomed image overflow.
-      let drag: { id: number; x: number; y: number; focusX: number; focusY: number; panX: number; panY: number; width: number; height: number; overflowX: number; overflowY: number } | null = null
-      frame.addEventListener('pointerdown', (event) => {
-        if (!chosenImage || !cropImg.naturalWidth || !event.isPrimary || event.button !== 0) return
-        const cover = Math.max(frame.clientWidth / cropImg.naturalWidth, frame.clientHeight / cropImg.naturalHeight)
-        const bounds = frame.getBoundingClientRect()
-        drag = { id: event.pointerId, x: event.clientX, y: event.clientY, focusX, focusY, panX, panY,
-          width: bounds.width, height: bounds.height,
-          overflowX: (cropImg.naturalWidth * cover * zoom - frame.clientWidth) * bounds.width / frame.offsetWidth,
-          overflowY: (cropImg.naturalHeight * cover * zoom - frame.clientHeight) * bounds.height / frame.offsetHeight }
-        event.preventDefault()
-        frame.setPointerCapture(event.pointerId)
-        frame.classList.add('icm-cropdrag')
-      })
-      frame.addEventListener('pointermove', (event) => {
-        if (!drag || event.pointerId !== drag.id) return
-        event.preventDefault()
-        if (drag.overflowX > 0.5) focusX = Math.min(1, Math.max(0, drag.focusX - (event.clientX - drag.x) / drag.overflowX))
-        else panX = bannerPan(drag.panX + (event.clientX - drag.x) / Math.max(1, drag.width))
-        if (drag.overflowY > 0.5) focusY = Math.min(1, Math.max(0, drag.focusY - (event.clientY - drag.y) / drag.overflowY))
-        else panY = bannerPan(drag.panY + (event.clientY - drag.y) / Math.max(1, drag.height))
-        paintCrop()
-        paintPreview()
-      })
-      const stopDrag = (event: PointerEvent): void => {
-        if (event.pointerId !== drag?.id) return
-        drag = null
-        frame.classList.remove('icm-cropdrag')
-        if (frame.hasPointerCapture(event.pointerId)) frame.releasePointerCapture(event.pointerId)
-      }
-      frame.addEventListener('pointerup', stopDrag)
-      frame.addEventListener('pointercancel', stopDrag)
-      frame.addEventListener('lostpointercapture', stopDrag)
-
       // ---- the banner ----
       box.appendChild(el('div', 'icm-mlabel', 'Folder banner'))
+      const sourceMode = el('select', 'icm-select') as HTMLSelectElement
+      sourceMode.setAttribute('aria-label', 'Banner image source')
+      sourceMode.style.width = '100%'
+      for (const [value, label] of [['none','No banner'],['upload','Uploaded image'],['first','First character in the list'],['character','Choose a character']]) {
+        const option = el('option', undefined, label) as HTMLOptionElement
+        option.value = value; sourceMode.append(option)
+      }
+      sourceMode.value = chosenMode
+      const characterSelect = el('select', 'icm-select') as HTMLSelectElement
+      characterSelect.setAttribute('aria-label', 'Banner character'); characterSelect.style.width = '100%'
+      const placeholder = el('option', undefined, members.length ? 'Choose a character…' : 'No characters in this folder or its subfolders') as HTMLOptionElement
+      placeholder.value = ''; characterSelect.append(placeholder)
+      const nameCounts = new Map<string, number>()
+      for (const character of members) nameCounts.set(character.name, (nameCounts.get(character.name) || 0) + 1)
+      for (const character of members) {
+        const duplicate = (nameCounts.get(character.name) || 0) > 1
+        const option = el('option', undefined, `${character.name} · ${homeFolder(character.folder)}${duplicate ? ' · ' + character.id : ''}`) as HTMLOptionElement
+        option.value = character.id; characterSelect.append(option)
+      }
+      if (chosenCharacter && !members.some(character => character.id === chosenCharacter)) {
+        const missing = el('option', undefined, 'Previously selected character is no longer in this folder') as HTMLOptionElement
+        missing.value = chosenCharacter; characterSelect.append(missing)
+      }
+      characterSelect.value = chosenCharacter
+      const sourceHint = el('div', 'icm-hint', 'Character choices include all nested folders. First character follows the current list sorting.')
+      box.append(sourceMode, characterSelect, sourceHint)
+      sourceMode.addEventListener('change', () => {
+        chosenMode = sourceMode.value as NonNullable<FolderStyle['bannerMode']>
+        paintBanner()
+      })
+      characterSelect.addEventListener('change', () => { chosenCharacter = characterSelect.value; paintBanner() })
       const logoRow = el('div', 'icm-logorow')
       const pick = button('Upload an image', 'icm-btn')
       const file = el('input') as HTMLInputElement
@@ -1858,12 +1861,12 @@ export function mountPanel(
         void shrinkImage(chosen, 900)
           .then((dataUrl) => {
             chosenImage = dataUrl
+            chosenMode = 'upload'; sourceMode.value = chosenMode
             panX = panY = 0
             drop.disabled = false
             strength.disabled = false
             zoomInput.disabled = false
-            paintCrop()
-            paintPreview()
+            paintBanner()
             pick.textContent = 'Change image'
           })
           .catch(() => {
@@ -1874,13 +1877,13 @@ export function mountPanel(
       drop.disabled = !chosenImage
       drop.addEventListener('click', () => {
         chosenImage = ''
+        chosenMode = 'none'; sourceMode.value = chosenMode
         file.value = ''
         drop.disabled = true
         strength.disabled = true
         zoomInput.disabled = true
         pick.textContent = 'Upload an image'
-        paintCrop()
-        paintPreview()
+        paintBanner()
       })
       logoRow.append(pick, drop, file)
       box.appendChild(logoRow)
@@ -1927,6 +1930,40 @@ export function mountPanel(
       zoomRow.append(resetPosition)
       box.appendChild(zoomRow)
       box.appendChild(zoomInput)
+
+      const positionInputs: HTMLInputElement[] = []
+      const positionLabels: HTMLElement[] = []
+      for (const axis of ['Horizontal', 'Vertical']) {
+        const label = el('span', 'icm-hint', `${axis} position`)
+        const input = el('input') as HTMLInputElement
+        input.type = 'range'; input.min = '0'; input.max = '100'; input.step = '1'
+        input.setAttribute('aria-label', `${axis} banner position`)
+        input.value = String(Math.round(Math.min(1, Math.max(0, axis === 'Horizontal' ? focusX - panX : focusY - panY)) * 100))
+        input.addEventListener('input', () => {
+          const value = Number(input.value) / 100
+          const cover = cropImg.naturalWidth ? Math.max(frame.clientWidth / cropImg.naturalWidth, frame.clientHeight / cropImg.naturalHeight) : 0
+          const overflow = axis === 'Horizontal' ? cropImg.naturalWidth * cover * zoom - frame.clientWidth : cropImg.naturalHeight * cover * zoom - frame.clientHeight
+          if (axis === 'Horizontal') { focusX = overflow > 0.5 ? value : 0.5; panX = overflow > 0.5 ? 0 : 0.5 - value }
+          else { focusY = overflow > 0.5 ? value : 0.5; panY = overflow > 0.5 ? 0 : 0.5 - value }
+          label.textContent = `${axis} position · ${input.value}%`
+          paintCrop(); paintPreview()
+        })
+        label.textContent = `${axis} position · ${input.value}%`
+        positionInputs.push(input); positionLabels.push(label)
+        box.append(label, input)
+      }
+      resetPosition.addEventListener('click', () => {
+        positionInputs.forEach((input, index) => { input.value = '50'; positionLabels[index].textContent = `${index ? 'Vertical' : 'Horizontal'} position · 50%` })
+      })
+      const paintBanner = () => {
+        const has = Boolean(activeImage())
+        characterSelect.hidden = chosenMode !== 'character'
+        characterSelect.disabled = !members.length
+        logoRow.style.display = chosenMode === 'upload' ? '' : 'none'
+        strength.disabled = zoomInput.disabled = !has
+        positionInputs.forEach(input => { input.disabled = !has })
+        paintCrop(); paintPreview()
+      }
 
       // ---- the icon ----
       box.appendChild(el('div', 'icm-mlabel', 'Icon image'))
@@ -2037,7 +2074,10 @@ export function mountPanel(
         resolve({
           icon: chosenIcon,
           color: chosenColour,
-          ...(chosenImage ? { image: chosenImage, opacity: chosenOpacity, focusX, focusY, zoom, panX, panY } : {}),
+          bannerMode: chosenMode,
+          ...(chosenMode === 'character' ? {bannerCharacterId: chosenCharacter} : {}),
+          ...(chosenImage ? {image: chosenImage} : {}),
+          opacity: chosenOpacity, focusX, focusY, zoom, panX, panY,
           ...(chosenIconImage ? { iconImage: chosenIconImage } : {}),
           ...((chosenIcon || chosenIconImage) ? { iconSize: chosenIconSize } : {}),
         })
@@ -2065,7 +2105,8 @@ export function mountPanel(
         }
       })
       document.body.appendChild(back)
-      manual.focus()
+      paintBanner()
+      sourceMode.focus({ preventScroll: true })
     })
   }
 

@@ -242,24 +242,12 @@ const server = http.createServer(async (req, res) => {
       const crop=page.locator('.icm-crop');
       const cropBox=await crop.boundingBox();
       assert.ok(cropBox.height>=130,'the crop area must not collapse in the scrolling dialog');
-      const beforePan=await page.locator('.icm-cropimg').evaluate(img=>img.style.objectPosition);
       const beforeImage=await crop.screenshot();
-      const x=cropBox.x+cropBox.width/2,y=cropBox.y+cropBox.height/2;
-      if(width===390){
-        const cdp=await page.context().newCDPSession(page);
-        await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
-        assert.equal(await page.locator('.icm-cropimg').evaluate(img=>img.style.objectPosition),beforePan,'touching does not jump the image');
-        await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+35,y:y+20}]});
-        await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
-        await cdp.detach();
-      }else{
-        await page.mouse.move(x,y);await page.mouse.down();
-        assert.equal(await page.locator('.icm-cropimg').evaluate(img=>img.style.objectPosition),beforePan,'pointer down does not jump the image');
-        await page.mouse.move(x+35,y+20,{steps:5});await page.mouse.up();
-      }
+      await page.getByRole('slider',{name:'Horizontal banner position',exact:true}).evaluate(input=>{input.value='25';input.dispatchEvent(new Event('input',{bubbles:true}))});
+      await page.getByRole('slider',{name:'Vertical banner position',exact:true}).evaluate(input=>{input.value='25';input.dispatchEvent(new Event('input',{bubbles:true}))});
       const panPosition=await page.locator('.icm-cropimg').evaluate(img=>img.style.objectPosition.split(' ').map(Number.parseFloat));
-      assert.ok(panPosition[0]<50&&panPosition[1]<50,'image follows right/down movement on both axes');
-      assert.notDeepEqual(await crop.screenshot(),beforeImage,'drag visibly changes the image crop');
+      assert.deepEqual(panPosition,[25,25],'sliders reposition both axes');
+      assert.notDeepEqual(await crop.screenshot(),beforeImage,'sliders visibly change the image crop');
       await page.locator('.icm-modal input[type="file"]').nth(1).setInputFiles({name:'icon.svg',mimeType:'image/svg+xml',buffer:Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#7799cc"/></svg>')});
       await page.locator('.icm-modal button',{hasText:/^Change icon$/}).waitFor();
       for(const size of [12,96]) {
@@ -276,7 +264,7 @@ const server = http.createServer(async (req, res) => {
       await savedRow().locator('.icm-ficon').waitFor();
       assert.equal(await savedRow().locator('.icm-ficon').evaluate(image=>image.getBoundingClientRect().width),96,'icon size survives reload');
       const persistedPan=await savedRow().locator('.icm-fface img').evaluate(img=>img.style.objectPosition.split(' ').map(Number.parseFloat));
-      assert.deepEqual(persistedPan,panPosition,'dragged banner crop survives save and reload');
+      assert.deepEqual(persistedPan,panPosition,'slider position survives save and reload');
       if(width===390){
         assert.ok(await page.locator('.icm-toolbar').evaluate(e=>e.getBoundingClientRect().height)<=33,'compact mobile search row');
         assert.ok(await page.locator('.icm-tools').evaluate(e=>e.getBoundingClientRect().height)<=32,'compact mobile controls');
@@ -401,9 +389,10 @@ const server = http.createServer(async (req, res) => {
       assert.equal(await page.locator('#original-import').isVisible(),true);
       assert.equal(await page.evaluate(()=>window.events.size),0);
       assert.deepEqual(errors,[]);
-      console.log(JSON.stringify({width,nativeTab:true,largeFolderGrid:true,largeFolderList:true,portraitsDuringResize:true,themeButtonAlignment:!!themeCss,recentNewestFirst:true,compactToolbar:true,cardWidthInSettings:true,settingsSurviveExtensionReload:true,strictSettingsKeys:true,folderFontStable:true,countFontStable:true,folderRename:true,breadcrumbPlus:true,perFolderSubtreeVisibility:true,bannerDrag:true,mobileCompactRows:true,customIconSizing:true,iconVerticallyCentered:true,favouritesTab:true,nativeGroupsTab:true,editorInEveryView:true,originalTools:true,preferencesSaved:true,remount:true,noAutomaticWrites:true,moveToNoFolder:true,unsortedAfterReload:true,moveOutOfUnsorted:true,teardown:true}));
+      console.log(JSON.stringify({width,nativeTab:true,largeFolderGrid:true,largeFolderList:true,portraitsDuringResize:true,themeButtonAlignment:!!themeCss,recentNewestFirst:true,compactToolbar:true,cardWidthInSettings:true,settingsSurviveExtensionReload:true,strictSettingsKeys:true,folderFontStable:true,countFontStable:true,folderRename:true,breadcrumbPlus:true,perFolderSubtreeVisibility:true,bannerSliders:true,mobileCompactRows:true,customIconSizing:true,iconVerticallyCentered:true,favouritesTab:true,nativeGroupsTab:true,editorInEveryView:true,originalTools:true,preferencesSaved:true,remount:true,noAutomaticWrites:true,moveToNoFolder:true,unsortedAfterReload:true,moveOutOfUnsorted:true,teardown:true}));
       await page.close();
     }
   } finally { await browser.close(); server.close(); }
 })().catch(error=>{console.error(error);server.close();process.exitCode=1});
+
 

@@ -40,6 +40,9 @@ export interface FolderStyle {
   focusX?: number
   focusY?: number
   zoom?: number
+  /** Viewport-relative movement when an image has no crop overflow to pan. */
+  panX?: number
+  panY?: number
   /** A separate square-ish icon image, shown where the glyph would sit. */
   iconImage?: string
   /** Custom glyph/image size in CSS pixels, independent of row height. */
@@ -47,6 +50,15 @@ export interface FolderStyle {
 }
 
 export const ICON_SIZE_MIN = 12
+export function bannerPan(value: unknown): number {
+  const number = Number(value)
+  return Number.isFinite(number) ? Math.min(0.5, Math.max(-0.5, number)) : 0
+}
+export function bannerTransform(style: Pick<FolderStyle, 'panX' | 'panY' | 'zoom'>): string {
+  const x = Number((bannerPan(style.panX) * 100).toFixed(4))
+  const y = Number((bannerPan(style.panY) * 100).toFixed(4))
+  return `${x || y ? `translate(${x}%, ${y}%) ` : ''}scale(${Math.max(1, style.zoom ?? 1)})`
+}
 export const ICON_SIZE_MAX = 128
 export function folderIconSize(value: unknown, scale = 1): number {
   const legacy = 20 * (Number.isFinite(scale) ? Math.min(3, Math.max(0.9, scale)) : 1)
@@ -283,7 +295,10 @@ export function setStyle(
     next[key] = {
       ...(icon ? { icon } : {}),
       ...(color ? { color } : {}),
-      ...(image ? { image, opacity, focusX, focusY, zoom } : {}),
+      ...(image ? { image, opacity, focusX, focusY, zoom,
+        ...(bannerPan(style.panX) ? { panX: bannerPan(style.panX) } : {}),
+        ...(bannerPan(style.panY) ? { panY: bannerPan(style.panY) } : {}),
+      } : {}),
       ...(iconImage ? { iconImage } : {}),
       ...((icon || iconImage) && typeof style.iconSize === 'number' && Number.isFinite(style.iconSize) ? { iconSize: folderIconSize(style.iconSize) } : {}),
     }
@@ -379,7 +394,10 @@ export function sanitizePanelSettings(raw: unknown): PanelSettings {
           ...(icon ? { icon } : {}),
           ...(color ? { color } : {}),
           ...(image
-            ? { image, opacity, focusX: fraction(record.focusX, 0.5), focusY: fraction(record.focusY, 0.5), zoom }
+            ? { image, opacity, focusX: fraction(record.focusX, 0.5), focusY: fraction(record.focusY, 0.5), zoom,
+                ...(bannerPan(record.panX) ? { panX: bannerPan(record.panX) } : {}),
+                ...(bannerPan(record.panY) ? { panY: bannerPan(record.panY) } : {}),
+              }
             : {}),
           ...(iconImage ? { iconImage } : {}),
           ...((icon || iconImage) && typeof record.iconSize === 'number' && Number.isFinite(record.iconSize) ? { iconSize: folderIconSize(record.iconSize) } : {}),

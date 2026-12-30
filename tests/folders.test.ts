@@ -7,6 +7,8 @@
  */
 import {
   buildTree,
+  bannerPan,
+  bannerTransform,
   depthOf,
   findNode,
   flatten,
@@ -33,6 +35,12 @@ function check(name: string, ok: boolean): void { test(name, () => { expect(ok).
 function eq(name: string, got: unknown, want: unknown): void { test(name, () => { expect(got).toEqual(want) }) }
 
 eq('custom icon sizes are independent of folder height', folderIconSize(48, 3), 48)
+eq('banner movement is finite and bounded', [bannerPan(undefined), bannerPan(NaN), bannerPan(5), bannerPan(-5)], [0,0,0.5,-0.5])
+eq('legacy banners retain their existing zoom transform', bannerTransform({zoom:1.4}), 'scale(1.4)')
+eq('direct banner movement does not get multiplied by zoom', bannerTransform({panX:0.1,panY:-0.2,zoom:2}), 'translate(10%, -20%) scale(2)')
+const movedBanner = setStyle({}, 'Folder', {image:'data:image/png;base64,AA',panX:0.2,panY:-0.3,focusX:0.4,focusY:0.6,zoom:1.5})
+eq('direct banner movement survives writing and reloading settings',
+  [sanitizePanelSettings({styles:movedBanner}).styles.folder.panX,sanitizePanelSettings({styles:movedBanner}).styles.folder.panY], [0.2,-0.3])
 eq('legacy icons retain their scaled default until resized', folderIconSize(undefined, 2), 40)
 eq('custom icon sizes are bounded', [folderIconSize(0), folderIconSize(999)], [12,128])
 eq('saved glyph size survives normalization', sanitizePanelSettings({styles:{folder:{icon:'X',iconSize:64}}}).styles.folder.iconSize,64)

@@ -1,6 +1,8 @@
 import { bindMobileCard } from './mobile-card'
 import {
   buildTree,
+  bannerPan,
+  bannerTransform,
   DEFAULT_PANEL_SETTINGS,
   DEFAULT_FACE_OPACITY,
   FACE_OPACITY_MIN,
@@ -1700,10 +1702,10 @@ export function mountPanel(
     img.addEventListener('error', () => face.remove())
     const x = Math.round((style.focusX ?? 0.5) * 100)
     const y = Math.round((style.focusY ?? 0.5) * 100)
-    img.style.objectPosition = `${x}% ${y}%`
+    img.style.setProperty('object-position', `${x}% ${y}%`, 'important')
     // Scaling from the focus point keeps the chosen area centred while zooming.
-    img.style.transformOrigin = `${x}% ${y}%`
-    img.style.transform = `scale(${Math.max(1, style.zoom ?? 1)})`
+    img.style.setProperty('transform-origin', `${x}% ${y}%`, 'important')
+    img.style.setProperty('transform', bannerTransform(style), 'important')
     face.style.opacity = String(Math.min(1, Math.max(0.05, style.opacity ?? DEFAULT_FACE_OPACITY)))
     face.appendChild(img)
     return face
@@ -1726,6 +1728,8 @@ export function mountPanel(
       let focusX = current.focusX ?? 0.5
       let focusY = current.focusY ?? 0.5
       let zoom = current.zoom ?? FACE_ZOOM_MIN
+      let panX = bannerPan(current.panX)
+      let panY = bannerPan(current.panY)
 
       /**
        * The reframe area.
@@ -1741,7 +1745,7 @@ export function mountPanel(
       cropImg.draggable = false
       const crossX = el('div', 'icm-cropline icm-cropline-x')
       const crossY = el('div', 'icm-cropline icm-cropline-y')
-      const hint = el('div', 'icm-crophint', 'Drag image to reposition · zoom for more room')
+      const hint = el('div', 'icm-crophint', 'Drag image to reposition')
       frame.append(cropImg, crossX, crossY, hint)
       box.appendChild(frame)
 
@@ -1765,10 +1769,10 @@ export function mountPanel(
         if (!has) return
         const x = Math.round(focusX * 100)
         const y = Math.round(focusY * 100)
-        cropImg.src = chosenImage
-        cropImg.style.objectPosition = `${x}% ${y}%`
-        cropImg.style.transformOrigin = `${x}% ${y}%`
-        cropImg.style.transform = `scale(${zoom})`
+        if (cropImg.getAttribute('src') !== chosenImage) cropImg.src = chosenImage
+        cropImg.style.setProperty('object-position', `${x}% ${y}%`, 'important')
+        cropImg.style.setProperty('transform-origin', `${x}% ${y}%`, 'important')
+        cropImg.style.setProperty('transform', bannerTransform({ panX, panY, zoom }), 'important')
         crossX.style.top = `${y}%`
         crossY.style.left = `${x}%`
       }
@@ -1782,9 +1786,9 @@ export function mountPanel(
           face.style.opacity = String(chosenOpacity)
           const x = Math.round(focusX * 100)
           const y = Math.round(focusY * 100)
-          faceImg.style.objectPosition = `${x}% ${y}%`
-          faceImg.style.transformOrigin = `${x}% ${y}%`
-          faceImg.style.transform = `scale(${zoom})`
+          faceImg.style.setProperty('object-position', `${x}% ${y}%`, 'important')
+          faceImg.style.setProperty('transform-origin', `${x}% ${y}%`, 'important')
+          faceImg.style.setProperty('transform', bannerTransform({ panX, panY, zoom }), 'important')
         } else {
           face.style.display = 'none'
           faceImg.removeAttribute('src')
@@ -1805,13 +1809,15 @@ export function mountPanel(
 
       // Pan from the initial crop without jumping to the pointer location.
       // Convert pointer movement to the actual covered/zoomed image overflow.
-      let drag: { id: number; x: number; y: number; focusX: number; focusY: number; overflowX: number; overflowY: number } | null = null
+      let drag: { id: number; x: number; y: number; focusX: number; focusY: number; panX: number; panY: number; width: number; height: number; overflowX: number; overflowY: number } | null = null
       frame.addEventListener('pointerdown', (event) => {
         if (!chosenImage || !cropImg.naturalWidth || !event.isPrimary || event.button !== 0) return
         const cover = Math.max(frame.clientWidth / cropImg.naturalWidth, frame.clientHeight / cropImg.naturalHeight)
-        drag = { id: event.pointerId, x: event.clientX, y: event.clientY, focusX, focusY,
-          overflowX: cropImg.naturalWidth * cover * zoom - frame.clientWidth,
-          overflowY: cropImg.naturalHeight * cover * zoom - frame.clientHeight }
+        const bounds = frame.getBoundingClientRect()
+        drag = { id: event.pointerId, x: event.clientX, y: event.clientY, focusX, focusY, panX, panY,
+          width: bounds.width, height: bounds.height,
+          overflowX: (cropImg.naturalWidth * cover * zoom - frame.clientWidth) * bounds.width / frame.offsetWidth,
+          overflowY: (cropImg.naturalHeight * cover * zoom - frame.clientHeight) * bounds.height / frame.offsetHeight }
         event.preventDefault()
         frame.setPointerCapture(event.pointerId)
         frame.classList.add('icm-cropdrag')
@@ -1820,7 +1826,9 @@ export function mountPanel(
         if (!drag || event.pointerId !== drag.id) return
         event.preventDefault()
         if (drag.overflowX > 0.5) focusX = Math.min(1, Math.max(0, drag.focusX - (event.clientX - drag.x) / drag.overflowX))
+        else panX = bannerPan(drag.panX + (event.clientX - drag.x) / Math.max(1, drag.width))
         if (drag.overflowY > 0.5) focusY = Math.min(1, Math.max(0, drag.focusY - (event.clientY - drag.y) / drag.overflowY))
+        else panY = bannerPan(drag.panY + (event.clientY - drag.y) / Math.max(1, drag.height))
         paintCrop()
         paintPreview()
       })
@@ -1850,6 +1858,7 @@ export function mountPanel(
         void shrinkImage(chosen, 900)
           .then((dataUrl) => {
             chosenImage = dataUrl
+            panX = panY = 0
             drop.disabled = false
             strength.disabled = false
             zoomInput.disabled = false
@@ -1910,6 +1919,12 @@ export function mountPanel(
       })
       const zoomRow = el('div', 'icm-sliderrow')
       zoomRow.append(zoomLabel)
+      const resetPosition = button('Reset position', 'icm-btn')
+      resetPosition.addEventListener('click', () => {
+        focusX = focusY = 0.5; panX = panY = 0
+        paintCrop(); paintPreview()
+      })
+      zoomRow.append(resetPosition)
       box.appendChild(zoomRow)
       box.appendChild(zoomInput)
 
@@ -2022,7 +2037,7 @@ export function mountPanel(
         resolve({
           icon: chosenIcon,
           color: chosenColour,
-          ...(chosenImage ? { image: chosenImage, opacity: chosenOpacity, focusX, focusY, zoom } : {}),
+          ...(chosenImage ? { image: chosenImage, opacity: chosenOpacity, focusX, focusY, zoom, panX, panY } : {}),
           ...(chosenIconImage ? { iconImage: chosenIconImage } : {}),
           ...((chosenIcon || chosenIconImage) ? { iconSize: chosenIconSize } : {}),
         })

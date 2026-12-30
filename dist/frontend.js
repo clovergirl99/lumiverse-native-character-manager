@@ -85,6 +85,15 @@ function bindMobileCard(node, activate, notes) {
 
 // src/folders.ts
 var ICON_SIZE_MIN = 12;
+function bannerPan(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.min(0.5, Math.max(-0.5, number)) : 0;
+}
+function bannerTransform(style) {
+  const x = Number((bannerPan(style.panX) * 100).toFixed(4));
+  const y = Number((bannerPan(style.panY) * 100).toFixed(4));
+  return `${x || y ? `translate(${x}%, ${y}%) ` : ""}scale(${Math.max(1, style.zoom ?? 1)})`;
+}
 var ICON_SIZE_MAX = 128;
 function folderIconSize(value, scale = 1) {
   const legacy = 20 * (Number.isFinite(scale) ? Math.min(3, Math.max(0.9, scale)) : 1);
@@ -231,7 +240,15 @@ function setStyle(styles, path, style) {
     next[key] = {
       ...icon ? { icon } : {},
       ...color ? { color } : {},
-      ...image ? { image, opacity, focusX, focusY, zoom } : {},
+      ...image ? {
+        image,
+        opacity,
+        focusX,
+        focusY,
+        zoom,
+        ...bannerPan(style.panX) ? { panX: bannerPan(style.panX) } : {},
+        ...bannerPan(style.panY) ? { panY: bannerPan(style.panY) } : {}
+      } : {},
       ...iconImage ? { iconImage } : {},
       ...(icon || iconImage) && typeof style.iconSize === "number" && Number.isFinite(style.iconSize) ? { iconSize: folderIconSize(style.iconSize) } : {}
     };
@@ -293,7 +310,15 @@ function sanitizePanelSettings(raw) {
         styles[key.toLowerCase()] = {
           ...icon ? { icon } : {},
           ...color ? { color } : {},
-          ...image ? { image, opacity, focusX: fraction(record.focusX, 0.5), focusY: fraction(record.focusY, 0.5), zoom } : {},
+          ...image ? {
+            image,
+            opacity,
+            focusX: fraction(record.focusX, 0.5),
+            focusY: fraction(record.focusY, 0.5),
+            zoom,
+            ...bannerPan(record.panX) ? { panX: bannerPan(record.panX) } : {},
+            ...bannerPan(record.panY) ? { panY: bannerPan(record.panY) } : {}
+          } : {},
           ...iconImage ? { iconImage } : {},
           ...(icon || iconImage) && typeof record.iconSize === "number" && Number.isFinite(record.iconSize) ? { iconSize: folderIconSize(record.iconSize) } : {}
         };
@@ -2105,9 +2130,9 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
     img.addEventListener("error", () => face.remove());
     const x = Math.round((style.focusX ?? 0.5) * 100);
     const y = Math.round((style.focusY ?? 0.5) * 100);
-    img.style.objectPosition = `${x}% ${y}%`;
-    img.style.transformOrigin = `${x}% ${y}%`;
-    img.style.transform = `scale(${Math.max(1, style.zoom ?? 1)})`;
+    img.style.setProperty("object-position", `${x}% ${y}%`, "important");
+    img.style.setProperty("transform-origin", `${x}% ${y}%`, "important");
+    img.style.setProperty("transform", bannerTransform(style), "important");
     face.style.opacity = String(Math.min(1, Math.max(0.05, style.opacity ?? DEFAULT_FACE_OPACITY)));
     face.appendChild(img);
     return face;
@@ -2127,13 +2152,15 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       let focusX = current.focusX ?? 0.5;
       let focusY = current.focusY ?? 0.5;
       let zoom = current.zoom ?? FACE_ZOOM_MIN;
+      let panX = bannerPan(current.panX);
+      let panY = bannerPan(current.panY);
       const frame = el("div", "icm-crop");
       const cropImg = el("img", "icm-cropimg");
       cropImg.alt = "";
       cropImg.draggable = false;
       const crossX = el("div", "icm-cropline icm-cropline-x");
       const crossY = el("div", "icm-cropline icm-cropline-y");
-      const hint = el("div", "icm-crophint", "Drag image to reposition · zoom for more room");
+      const hint = el("div", "icm-crophint", "Drag image to reposition");
       frame.append(cropImg, crossX, crossY, hint);
       box.appendChild(frame);
       const preview = el("div", "icm-fpreview");
@@ -2155,10 +2182,11 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
           return;
         const x = Math.round(focusX * 100);
         const y = Math.round(focusY * 100);
-        cropImg.src = chosenImage;
-        cropImg.style.objectPosition = `${x}% ${y}%`;
-        cropImg.style.transformOrigin = `${x}% ${y}%`;
-        cropImg.style.transform = `scale(${zoom})`;
+        if (cropImg.getAttribute("src") !== chosenImage)
+          cropImg.src = chosenImage;
+        cropImg.style.setProperty("object-position", `${x}% ${y}%`, "important");
+        cropImg.style.setProperty("transform-origin", `${x}% ${y}%`, "important");
+        cropImg.style.setProperty("transform", bannerTransform({ panX, panY, zoom }), "important");
         crossX.style.top = `${y}%`;
         crossY.style.left = `${x}%`;
       };
@@ -2171,9 +2199,9 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
           face.style.opacity = String(chosenOpacity);
           const x = Math.round(focusX * 100);
           const y = Math.round(focusY * 100);
-          faceImg.style.objectPosition = `${x}% ${y}%`;
-          faceImg.style.transformOrigin = `${x}% ${y}%`;
-          faceImg.style.transform = `scale(${zoom})`;
+          faceImg.style.setProperty("object-position", `${x}% ${y}%`, "important");
+          faceImg.style.setProperty("transform-origin", `${x}% ${y}%`, "important");
+          faceImg.style.setProperty("transform", bannerTransform({ panX, panY, zoom }), "important");
         } else {
           face.style.display = "none";
           faceImg.removeAttribute("src");
@@ -2196,14 +2224,19 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
         if (!chosenImage || !cropImg.naturalWidth || !event.isPrimary || event.button !== 0)
           return;
         const cover = Math.max(frame.clientWidth / cropImg.naturalWidth, frame.clientHeight / cropImg.naturalHeight);
+        const bounds = frame.getBoundingClientRect();
         drag = {
           id: event.pointerId,
           x: event.clientX,
           y: event.clientY,
           focusX,
           focusY,
-          overflowX: cropImg.naturalWidth * cover * zoom - frame.clientWidth,
-          overflowY: cropImg.naturalHeight * cover * zoom - frame.clientHeight
+          panX,
+          panY,
+          width: bounds.width,
+          height: bounds.height,
+          overflowX: (cropImg.naturalWidth * cover * zoom - frame.clientWidth) * bounds.width / frame.offsetWidth,
+          overflowY: (cropImg.naturalHeight * cover * zoom - frame.clientHeight) * bounds.height / frame.offsetHeight
         };
         event.preventDefault();
         frame.setPointerCapture(event.pointerId);
@@ -2215,8 +2248,12 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
         event.preventDefault();
         if (drag.overflowX > 0.5)
           focusX = Math.min(1, Math.max(0, drag.focusX - (event.clientX - drag.x) / drag.overflowX));
+        else
+          panX = bannerPan(drag.panX + (event.clientX - drag.x) / Math.max(1, drag.width));
         if (drag.overflowY > 0.5)
           focusY = Math.min(1, Math.max(0, drag.focusY - (event.clientY - drag.y) / drag.overflowY));
+        else
+          panY = bannerPan(drag.panY + (event.clientY - drag.y) / Math.max(1, drag.height));
         paintCrop();
         paintPreview();
       });
@@ -2246,6 +2283,7 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
         pick.textContent = "Reading…";
         shrinkImage(chosen, 900).then((dataUrl) => {
           chosenImage = dataUrl;
+          panX = panY = 0;
           drop.disabled = false;
           strength.disabled = false;
           zoomInput.disabled = false;
@@ -2303,6 +2341,14 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       });
       const zoomRow = el("div", "icm-sliderrow");
       zoomRow.append(zoomLabel);
+      const resetPosition = button("Reset position", "icm-btn");
+      resetPosition.addEventListener("click", () => {
+        focusX = focusY = 0.5;
+        panX = panY = 0;
+        paintCrop();
+        paintPreview();
+      });
+      zoomRow.append(resetPosition);
       box.appendChild(zoomRow);
       box.appendChild(zoomInput);
       box.appendChild(el("div", "icm-mlabel", "Icon image"));
@@ -2411,7 +2457,7 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
         resolve({
           icon: chosenIcon,
           color: chosenColour,
-          ...chosenImage ? { image: chosenImage, opacity: chosenOpacity, focusX, focusY, zoom } : {},
+          ...chosenImage ? { image: chosenImage, opacity: chosenOpacity, focusX, focusY, zoom, panX, panY } : {},
           ...chosenIconImage ? { iconImage: chosenIconImage } : {},
           ...chosenIcon || chosenIconImage ? { iconSize: chosenIconSize } : {}
         });

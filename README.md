@@ -1,5 +1,9 @@
 # Native Character Manager
 
+## v1.3.14 — narrower toolbar dropdowns
+
+The search-scope dropdown is smaller and can shrink in a narrow drawer. The sort dropdown is compact too, leaving room for the view and action buttons without a horizontal scrollbar at normal phone and sidebar widths.
+
 ## v1.3.13 — fix banner repositioning at 1×
 
 Dragging a custom folder banner now moves the image even in directions where it exactly fits the crop area and `object-position` alone cannot move it. Direct movement is saved with the folder and used in the editor, live preview and actual banner. The control accounts for UI scaling, supports mouse and touch, and includes **Reset position**. Existing saved focus and zoom remain compatible; automatic avatar banners stay removed.

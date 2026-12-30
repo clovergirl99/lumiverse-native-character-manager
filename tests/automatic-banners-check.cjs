@@ -27,6 +27,13 @@ try{for(const width of[390,1100]){
  const row=name=>page.locator('.icm-frow').filter({has:page.locator('.icm-fname',{hasText:new RegExp('^'+name+'$')})});
  const banner=name=>row(name).locator('.icm-fface img');
  await row('Stories').waitFor();
+ for(const size of [320,337,390]){
+  await page.locator('.ncm-host').evaluate((node,size)=>{node.style.width=size+'px';node.style.maxWidth='none'},size);
+  const fit=await page.locator('.icm-tools').evaluate(tools=>({width:tools.clientWidth,scroll:tools.scrollWidth,scope:tools.querySelector('.icm-scope').getBoundingClientRect().width}));
+  assert.ok(fit.scope<=90,'search dropdown stays compact');
+  assert.ok(fit.scroll<=fit.width+1,'toolbar fits without horizontal scrolling at '+size+'px: '+JSON.stringify(fit));
+ }
+ await page.locator('.ncm-host').evaluate(node=>{node.style.removeProperty('width');node.style.removeProperty('max-width')});
  for(const name of ['Stories','Parent','Unsorted','Empty']) assert.equal(await row(name).locator('.icm-fface').count(),0,name+' has no automatic banner');
  assert.equal(await banner('Custom').getAttribute('src'),image('cyan'));
  assert.equal(await banner('Custom').evaluate(e=>e.style.objectPosition),'20% 70%');

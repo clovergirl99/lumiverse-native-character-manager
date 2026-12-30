@@ -3124,8 +3124,8 @@ var CSS = `
   .ncm-save-status:empty{display:none}.ncm-save-status{padding:5px 10px;font-size:11px;color:var(--lumiverse-text-dim)}.ncm-save-status[data-state="error"]{color:var(--lumiverse-danger,#b33)}
   /* One tools row; narrow drawers can scroll it without hiding controls. */
   .ncm-content .icm-tools{flex-wrap:nowrap!important;overflow-x:auto;overflow-y:hidden;max-width:100%;min-width:0;gap:4px;scrollbar-width:thin}
-  .ncm-content .icm-tools>.icm-scope{flex:0 0 120px;max-width:120px;width:120px}
-  .ncm-content .icm-tools>select[title="Sort by"]{flex:0 0 94px;width:94px}
+  .ncm-content .icm-tools>.icm-scope{flex:1 1 76px!important;min-width:40px!important;max-width:90px!important;width:76px!important}
+  .ncm-content .icm-tools>select[title="Sort by"]{flex:0 1 76px;min-width:60px!important;max-width:76px;width:76px}
   .ncm-content .icm-tools>.icm-iconbtn{width:28px;height:28px}
   .ncm-content .icm-tools .icm-segbtn{width:26px}
   /* Natural row heights are required for theme grids with many cards. The

@@ -1,5 +1,9 @@
 # Native Character Manager
 
+## v1.4.1 — visible position reset and complete folder colours
+
+**Reset position** is directly beneath the horizontal and vertical banner sliders. The colour palette now has actual **White** and **Black** choices; **No colour** is marked with × instead of looking like a white swatch. A chosen colour applies to the folder name, built-in default folder icon, and count in both the preview and the saved row, including themes that set their own text/icon colours. Custom emoji and uploaded icon images are not recoloured.
+
 ## v1.4.0 — banner sliders and optional character images
 
 Open a folder's **Icon and colour** menu to choose **No banner**, **Uploaded image**, **First character in the list**, or **Choose a character**. Both character choices include every nested folder. The first-character option follows current sorting; a specific character is saved by stable ID, with folder paths shown in the picker. Character banners are opt-in per folder.

@@ -1284,6 +1284,27 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
     if (windowed)
       root.appendChild(pager(list.length, pageSize));
   }
+  function defaultFolderIcon() {
+    const mark = icon(ICONS.folder, 14);
+    mark.classList.add("icm-default-folder-icon");
+    return mark;
+  }
+  function applyFolderColour(container, colour) {
+    for (const node of container.querySelectorAll(".icm-fname,.icm-fpreviewname,.icm-count,.icm-default-folder-icon,.icm-default-folder-icon *")) {
+      for (const property of ["color", "-webkit-text-fill-color"]) {
+        if (colour)
+          node.style.setProperty(property, colour, "important");
+        else
+          node.style.removeProperty(property);
+      }
+      if (node instanceof SVGElement) {
+        if (colour)
+          node.style.setProperty("stroke", colour, "important");
+        else
+          node.style.removeProperty("stroke");
+      }
+    }
+  }
   function folderRow(node, bannerCharacters) {
     const style = styleOf(state.settings.styles, node.path);
     const row = el("div", "icm-frow");
@@ -1297,16 +1318,17 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       mark.src = style.iconImage;
       mark.alt = "";
       mark.loading = "lazy";
-      mark.addEventListener("error", () => mark.replaceWith(icon(ICONS.folder, 14)));
+      mark.addEventListener("error", () => {
+        mark.replaceWith(defaultFolderIcon());
+        applyFolderColour(row, style.color || "");
+      });
       open.appendChild(mark);
     } else if (style.icon) {
       open.appendChild(el("span", "icm-fcustomicon", style.icon));
     } else {
-      open.appendChild(icon(ICONS.folder, 14));
+      open.appendChild(defaultFolderIcon());
     }
     const name = el("span", "icm-fname", node.name);
-    if (style.color)
-      name.style.color = style.color;
     const bannerImage = folderBannerImage(style, node.path, bannerCharacters);
     const face = bannerImage ? imageFace({ ...style, image: bannerImage }) : null;
     if (face)
@@ -1319,6 +1341,7 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       paint();
     });
     row.appendChild(open);
+    applyFolderColour(row, style.color || "");
     const actions = el("div", "icm-facts");
     const add = button("", "icm-mini");
     add.appendChild(icon(ICONS.palette, 13));
@@ -2197,7 +2220,7 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       faceImg.alt = "";
       face.appendChild(faceImg);
       const inner = el("div", "icm-fpreviewrow");
-      const glyph = el("span", "icm-fpreviewicon", chosenIcon || "\uD83D\uDCC1");
+      const glyph = el("span", "icm-fpreviewicon");
       const iconMark = el("img", "icm-ficon");
       iconMark.alt = "";
       inner.append(iconMark, glyph, el("span", "icm-fpreviewname", leaf), el("span", "icm-count", "12"));
@@ -2242,12 +2265,12 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
         } else {
           iconMark.style.display = "none";
           glyph.style.display = "";
-          glyph.textContent = chosenIcon || "\uD83D\uDCC1";
+          glyph.replaceChildren(chosenIcon ? document.createTextNode(chosenIcon) : defaultFolderIcon());
         }
+        applyFolderColour(preview, chosenColour);
       };
       paintCrop();
       paintPreview();
-      preview.style.color = chosenColour;
       box.appendChild(el("div", "icm-mlabel", "Folder banner"));
       const sourceMode = el("select", "icm-select");
       sourceMode.setAttribute("aria-label", "Banner image source");
@@ -2370,7 +2393,6 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
         paintCrop();
         paintPreview();
       });
-      zoomRow.append(resetPosition);
       box.appendChild(zoomRow);
       box.appendChild(zoomInput);
       const positionInputs = [];
@@ -2410,12 +2432,17 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
           positionLabels[index].textContent = `${index ? "Vertical" : "Horizontal"} position · 50%`;
         });
       });
+      const positionActions = el("div", "icm-logorow");
+      resetPosition.title = "Center the banner and reset both position sliders";
+      positionActions.append(resetPosition);
+      box.append(positionActions);
       const paintBanner = () => {
         const has = Boolean(activeImage());
         characterSelect.hidden = chosenMode !== "character";
         characterSelect.disabled = !members.length;
         logoRow.style.display = chosenMode === "upload" ? "" : "none";
         strength.disabled = zoomInput.disabled = !has;
+        resetPosition.disabled = !has;
         positionInputs.forEach((input) => {
           input.disabled = !has;
         });
@@ -2493,11 +2520,14 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
       box.appendChild(grid);
       box.appendChild(el("div", "icm-mlabel", "Colour"));
       const colourRow = el("div", "icm-colorrow");
-      const colours = ["", "#e5484d", "#f76b15", "#ffb224", "#46a758", "#12a594", "#0091ff", "#8e4ec6", "#e93d82", "#8d8d8d"];
+      const colours = ["", "#ffffff", "#000000", "#e5484d", "#f76b15", "#ffb224", "#46a758", "#12a594", "#0091ff", "#8e4ec6", "#e93d82", "#8d8d8d"];
       for (const colour of colours) {
         const swatch = button("", "icm-swatch");
         swatch.style.background = colour || "transparent";
-        swatch.title = colour || "No colour";
+        swatch.title = colour === "#ffffff" ? "White" : colour === "#000000" ? "Black" : colour || "No colour";
+        swatch.setAttribute("aria-label", swatch.title);
+        if (!colour)
+          swatch.textContent = "×";
         if (colour === chosenColour)
           swatch.classList.add("on");
         swatch.addEventListener("click", () => {
@@ -2505,7 +2535,7 @@ function mountPanel(saveSettings, savePrefs, initial, actions) {
           for (const sibling of colourRow.children)
             sibling.classList.remove("on");
           swatch.classList.add("on");
-          preview.style.color = colour;
+          applyFolderColour(preview, colour);
         });
         colourRow.appendChild(swatch);
       }

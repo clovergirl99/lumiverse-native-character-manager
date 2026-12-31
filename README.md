@@ -1,5 +1,9 @@
 # Native Character Manager
 
+## v1.5.1 — folder banner spacing
+
+Folder rows have an 8px vertical gap on desktop and mobile, keeping adjacent banners visually separate. Individual and synced folder heights still control the rows themselves.
+
 ## v1.5.0 — per-folder height, height sync and strength reset
 
 Each folder's **Icon and colour** menu now includes a numeric **Folder height** control (pixels) and **Reset height**. Reset removes the individual override and restores normal panel/theme sizing. Height changes keep name/count text and icon sizing independent.

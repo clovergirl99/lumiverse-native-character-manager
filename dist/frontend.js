@@ -3120,7 +3120,7 @@ var PANEL_CSS = `
 .icm-crumb:hover { color: var(--lumiverse-text); background: var(--lumiverse-fill); }
 .icm-crumbs .icm-cur { color: var(--lumiverse-primary); font-weight: 600; }
 .icm-crumbnote { font-size: 11px; color: var(--lumiverse-text-muted,#999); }
-.icm-folderlist { display: flex; flex-direction: column; gap: 1px; flex: 0 0 auto; max-height: 34%; overflow-y: auto; }
+.icm-folderlist { display: flex; flex-direction: column; gap: 8px; flex: 0 0 auto; max-height: 34%; overflow-y: auto; }
 .icm-frow { --icm-fs: 1; --icm-fh: calc(34px * var(--icm-fs)); position: relative; display: flex; align-items: center; gap: 2px; border-radius: var(--lumiverse-radius); min-height: var(--icm-fh); }
 .icm-frow:hover { background: var(--lumiverse-fill); }
 /* A folder's uploaded banner, drawn behind its own row. Pointer-events off so the
